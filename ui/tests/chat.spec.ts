@@ -160,12 +160,12 @@ test('human chat, threaded replies, invitations, browser continuity and mobile l
     // A rejected remote session locks the whole source, including cached chat.
     const expired={status:409,contentType:'application/json',body:JSON.stringify({error:'Sign in to this workspace again to continue.',code:'workspace_sign_in_required',workspace:remoteTray.Workspace})};
     await desktop.route('**/v1/chat/channels?browse=1&workspace=*',route=>route.fulfill(expired));
-    await desktop.route('**/v1/auth/session?workspace=*',route=>route.fulfill(expired));
-    await desktop.route('**/v1/workspaces',async route=>{const response=await route.fetch();const data=await response.json();data.sources=data.sources.map((source:any)=>source.name===remoteTray.Workspace?{...source,status:'reauth_required'}:source);await route.fulfill({response,json:data});});
     await desktop.getByRole('button',{name:'Workspace menu',exact:true}).click();await desktop.getByRole('menuitem',{name:'Browse channels',exact:true}).click();
     await expect(desktop.getByRole('heading',{name:'Sign in to this workspace',exact:true})).toBeVisible();
     await expect(desktop.locator('.message-body,.composer-wrap,.person-card,button.channel')).toHaveCount(0);
     await expect(desktop.getByText('No channels are available in this workspace.',{exact:true})).toHaveCount(0);
+    await desktop.route('**/v1/auth/session?workspace=*',route=>route.fulfill(expired));
+    await desktop.route('**/v1/workspaces',async route=>{const response=await route.fetch();const data=await response.json();data.sources=data.sources.map((source:any)=>source.name===remoteTray.Workspace?{...source,status:'reauth_required'}:source);await route.fulfill({response,json:data});});
     await desktop.reload();await desktop.evaluate(()=>{delete (window as any)._wails;});await expect(desktop.getByRole('heading',{name:'Sign in to this workspace',exact:true})).toBeVisible();await expect(desktop.locator('.message-body,.composer-wrap,button.channel')).toHaveCount(0);
     await desktop.getByRole('button',{name:'Workspace menu',exact:true}).click();await expect(desktop.getByRole('menuitem',{name:'Browse channels',exact:true})).toHaveCount(0);await desktop.getByRole('menuitemradio',{name:'Local chat',exact:true}).click();await expect(desktop.getByRole('heading',{name:'Choose a conversation',exact:true})).toBeVisible();
     await desktop.getByRole('button',{name:'Workspace menu',exact:true}).click();await desktop.getByRole('menuitemradio',{name:'Review room',exact:true}).click();await expect(desktop.getByRole('heading',{name:'Sign in to this workspace',exact:true})).toBeVisible();
