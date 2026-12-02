@@ -411,6 +411,17 @@ func (s *webServer) directConversations(w http.ResponseWriter, r *http.Request, 
 		if !webDecode(w, r, &args) {
 			return true
 		}
+		// Reopen an existing conversation from the local cache. Reading it must
+		// not wait on directory lookup, token renewal or the network budget.
+		var cachedTarget, cachedName, cachedKind, cachedID string
+		if s.db.QueryRow("SELECT target,peer_name,peer_kind,peer_id FROM remote_direct_threads WHERE remote_name=? AND local_principal_id=? AND (peer_name=? OR peer_id=?)", args.Workspace, p.ID, args.Peer, args.Peer).Scan(&cachedTarget, &cachedName, &cachedKind, &cachedID) == nil {
+			if !s.can(p, cachedTarget, false) {
+				workspaceError(w, args.Workspace, errWorkspaceSignIn)
+				return true
+			}
+			writeJSON(w, 200, map[string]any{"target": cachedTarget, "conversation": map[string]any{"name": cachedTarget, "label": cachedName, "kind": cachedKind, "peer_id": cachedID, "source_id": args.Workspace, "source": args.Workspace, "write": s.can(p, cachedTarget, true), "unread": 0}})
+			return true
+		}
 		remote, err := s.workspaceAccount(r.Context(), p, args.Workspace)
 		if err != nil {
 			apiError(w, 403, err.Error())

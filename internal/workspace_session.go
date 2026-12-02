@@ -42,6 +42,22 @@ func workspaceError(w http.ResponseWriter, alias string, err error) {
 // Every process uses the same short lease because refresh tokens rotate once.
 // Network I/O is outside the database transaction; sign-out wins via the token CAS.
 func refreshHumanRemote(ctx context.Context, db *sql.DB, remote *Remote, force ...bool) error {
+	var currentToken, status string
+	var validUntil int64
+	err := db.QueryRow("SELECT c.credential,c.status,h.expires_at FROM remote_human_sessions h JOIN local_credentials c ON c.server_id=h.server_id AND c.agent_name='' WHERE h.server_id=?", remote.ServerID).Scan(&currentToken, &status, &validUntil)
+	if err == sql.ErrNoRows {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if status == "signed_out" || status == "reauth_required" {
+		return errWorkspaceSignIn
+	}
+	if validUntil > time.Now().Add(time.Minute).UnixMilli() && (len(force) == 0 || !force[0] || currentToken != remote.Token) {
+		remote.Token = currentToken
+		return nil
+	}
 	owner, err := newCredential()
 	if err != nil {
 		return err

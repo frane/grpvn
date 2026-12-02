@@ -1,6 +1,7 @@
 package internal
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -69,6 +70,27 @@ func TestDesktopConcurrentRefreshUsesOneRotatingToken(t *testing.T) {
 	// A request prepared before another process refreshed must reload its token.
 	if err := refreshHumanRemote(context.Background(), db, &remote); err != nil || remote.Token != "fresh-access" {
 		t.Fatal("stale caller did not adopt refreshed credential", err)
+	}
+}
+
+func TestDesktopReopensCachedDMWithoutNetwork(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { requests.Add(1); http.Error(w, "offline", 503) }))
+	defer server.Close()
+	db, person, _ := savedDesktopSession(t, server.URL)
+	target, err := ensureDirectThread(db, "work", person.ID, "peer-profile", "peer", "agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := &webServer{db: db, local: true}
+	reply := httptest.NewRecorder()
+	request := httptest.NewRequest("POST", "/v1/chat/direct-conversations", bytes.NewBufferString(`{"Workspace":"work","Peer":"peer"}`))
+	service.directConversations(reply, request, person)
+	if reply.Code != 200 || requests.Load() != 0 {
+		t.Fatal("reopening cached DM waited on the coordinator", reply.Code, requests.Load())
+	}
+	if target != "@work/peer" {
+		t.Fatal("DM target changed", target)
 	}
 }
 

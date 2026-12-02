@@ -48,7 +48,7 @@ func runRemoteEvents(ctx context.Context, db *sql.DB, wake chan<- struct{}) {
 				continue
 			}
 			credential, err := localCredential(db, remote.ServerID, "")
-			if err != nil || credential.Secret == "" {
+			if err != nil || credential.Secret == "" || workspaceNeedsSignIn(db, remote.ServerID) {
 				continue
 			}
 			source := sources[remote.ServerID]

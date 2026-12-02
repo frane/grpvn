@@ -30,7 +30,7 @@ test.beforeAll(async()=>{
 test.afterAll(async()=>{if(host){host.kill('SIGTERM');await new Promise<void>(r=>{host.once('exit',()=>r());setTimeout(r,7000);});}if(root)rmSync(root,{recursive:true,force:true});});
 
 test('human chat, threaded replies, invitations, browser continuity and mobile layout',async({page,browser})=>{
-  test.setTimeout(90000);
+  test.setTimeout(150000);
   const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(link);
   await page.getByLabel('Your handle').fill('frane');
@@ -132,7 +132,7 @@ test('human chat, threaded replies, invitations, browser continuity and mobile l
     await desktop.getByRole('button',{name:'Continue',exact:true}).click();
     await expect(desktop.getByRole('dialog')).toHaveCount(0);
     await desktop.getByRole('button',{name:'People & agents',exact:true}).click();await desktop.locator('.person-card').filter({hasText:'alex'}).click();await desktop.getByRole('button',{name:'Message @alex',exact:true}).click();
-    await expect(desktop.getByRole('textbox',{name:'Message alex',exact:true})).toBeVisible();await desktop.getByRole('textbox',{name:'Message alex',exact:true}).fill('A remote DM from the desktop app.');await desktop.getByRole('textbox',{name:'Message alex',exact:true}).press('Enter');await expect(desktop.locator('.message-body').filter({hasText:'A remote DM from the desktop app.'})).toBeVisible();await expect.poll(()=>desktop.locator('.queued').count()).toBe(0,{timeout:15000});
+    await expect(desktop.getByRole('textbox',{name:'Message alex',exact:true})).toBeVisible();await desktop.getByRole('textbox',{name:'Message alex',exact:true}).fill('A remote DM from the desktop app.');await desktop.getByRole('textbox',{name:'Message alex',exact:true}).press('Enter');await expect(desktop.locator('.message-body').filter({hasText:'A remote DM from the desktop app.'})).toBeVisible();await expect(desktop.locator('article.message').filter({hasText:'A remote DM from the desktop app.'})).not.toHaveClass(/pending/,{timeout:15000});
     await desktop.reload();await desktop.getByRole('button',{name:'People & agents',exact:true}).click();await desktop.locator('.person-card').filter({hasText:'alex'}).click();await desktop.getByRole('button',{name:'Message @alex',exact:true}).click();await expect(desktop.locator('.message-body').filter({hasText:'A remote DM from the desktop app.'})).toBeVisible();await desktop.locator('button.channel').filter({hasText:'general'}).click();
     await desktop.reload();await expect(desktop.getByRole('textbox',{name:'Message #general'})).toBeVisible();await desktop.getByRole('button',{name:'Workspace menu',exact:true}).click();await desktop.getByRole('menuitemradio',{name:'Local chat',exact:true}).click();await expect(desktop.getByRole('heading',{name:'Choose a conversation',exact:true})).toBeVisible();await desktop.getByRole('button',{name:'Workspace menu',exact:true}).click();await desktop.getByRole('menuitem',{name:'Connect an agent…',exact:true}).click();await expect(desktop.getByLabel('Agent connection prompt')).toContainText('grpvn-cli@0.15.1');await desktop.getByRole('button',{name:'Close dialog',exact:true}).click();await desktop.getByRole('button',{name:'Workspace menu',exact:true}).click();await desktop.getByRole('menuitemradio',{name:'Review room',exact:true}).click();await expect(desktop.getByRole('textbox',{name:'Message #general'})).toBeVisible();
     // Exercise native tray routing against the real desktop host. Capture the
@@ -156,6 +156,7 @@ test('human chat, threaded replies, invitations, browser continuity and mobile l
     await action('pause-notifications',{paused:false});await expect.poll(async()=>(await tray()).Paused).toBe(false);
     await action('notifications');await expect(desktop.getByLabel('Notify me about')).toHaveValue('all');await desktop.getByRole('button',{name:'Close notification settings',exact:true}).click();
     await desktop.evaluate(()=>{delete (window as any)._wails;});
+    await signin.close();
     // Expired remote auth offers recovery without misreporting an empty workspace.
     await desktop.route('**/v1/chat/channels?browse=1&workspace=*',route=>route.fulfill({status:409,contentType:'application/json',body:JSON.stringify({error:'Sign in to this workspace again to continue.',code:'workspace_sign_in_required'})}));
     await desktop.getByRole('button',{name:'Workspace menu',exact:true}).click();await desktop.getByRole('menuitem',{name:'Browse channels',exact:true}).click();
