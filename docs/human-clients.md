@@ -329,6 +329,9 @@ file migrations continue to run against SQLite.
 The source menu's **Appearance** offers Light, Dark and System. The preference
 is saved in the human profile's database; System responds to operating-system
 changes. These controls are shared by macOS, Windows, Linux and the web app.
+Message text, emphasis, headings, quotes, tables and code use the shared palette
+in `ui/src/theme.css`. Bold text inherits its surrounding color. Browser checks
+measure rendered markdown contrast in Light, Dark and System modes.
 
 Hover a message or focus it to add a quick emoji reaction. Existing reaction
 chips show counts, highlight your own, and name participants on hover/focus.

@@ -1,16 +1,8 @@
 /* grpvn's shared desktop/web shell. Source, navigation and conversations have
    separate places; the same controls fit a narrow window without a second UI. */
 :root {
-  --text: #252932;
-  --muted: #707782;
-  --accent: #4564d5;
-  --accent-hover: #304aaf;
-  --line: #e3e5e8;
-  --bg: #ffffff;
-  --hover: #eff1f4;
-  --sidebar: #f7f8fa;
   color: var(--text);
-  background: #f7f8fa;
+  background: var(--sidebar);
   font-size: 14px;
 }
 .app { display: flex; flex-direction: column; height: 100dvh; background: var(--bg); }
@@ -90,7 +82,7 @@
 .edit-profile { margin-top: 9px; }
 .mention-group { font-weight: 600; cursor: help; }
 .you-label { font-size: 10px; color: #929497; }
-.message-body { font-size: 14px; line-height: 1.7; color: #47494c; }
+.message-body { font-size: 14px; line-height: 1.7; color: var(--message-text); }
 .avatar.agent { width: 28px; height: 28px; flex-basis: 28px; border-radius: 6px; background: #f1f3f6; border: 1px solid #e4e6e9; color: #7b7d80; }
 .avatar.agent svg { width: 17px; height: 17px; }
 .avatar.human { width: 28px; height: 28px; flex-basis: 28px; border-radius: 50%; background: #e8eaed; border: 1px solid #e1e3e6; color: #55575a; font-size: 10px; }
@@ -147,8 +139,9 @@
 .attention-row { border-color: var(--line); border-radius: 7px; }
 .attention-row.unread { background: #f5f7fa; border-color: #dddfe2; }
 .attention-open>span>span:not(.attention-context) { color: #5a5c5f; }
-.markdown code { background: #f3f5f8; border-color: #e5e7ea; color: #616366; }
-.code-block,.file-attachment,.image-attachment { border-color: var(--line); background: #fcfcfd; border-radius: 6px; }
+.markdown code { background: var(--surface-code); border-color: var(--line); color: var(--inline-code-text); }
+.code-block code { background: none; color: var(--code-text); }
+.code-block,.file-attachment,.image-attachment { border-color: var(--line); background: var(--surface-file); border-radius: 6px; }
 .code-toolbar { background: #f0f2f5; border-color: var(--line); }
 .auth { background: #f3f5f8; }
 .auth-card { border-color: var(--line); box-shadow: 0 12px 50px #3335380c; border-radius: 10px; }

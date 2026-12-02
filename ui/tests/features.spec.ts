@@ -43,6 +43,28 @@ test('mentions, code, attachments, member access and channel lifecycle',async({p
  await compose.fill('Hey @alex — @morgan will review this.\n\n```typescript\nconst answer: number = 42;\nconsole.log(answer);\n```');await compose.press('Enter');
  await expect(page.locator('.message-body .mention').filter({hasText:'@alex'})).toBeVisible();await expect(page.locator('.mention-me')).toHaveText('@morgan');await page.locator('.mention').filter({hasText:'@alex'}).click();await expect(page.getByRole('dialog',{name:'Profile @alex'})).toContainText('Human');await page.getByRole('button',{name:'Message @alex',exact:true}).click();await expect(page.getByRole('textbox',{name:'Message alex',exact:true})).toBeVisible();await page.locator('button.channel').filter({hasText:'project'}).click();await expect(page.locator('.message-body .hljs-keyword').first()).toBeVisible();
  await page.screenshot({path:join(tmpdir(),'grpvn-ui-mentions.png')});
+ // Theme changes must preserve readable nested markdown, rather than only the container.
+ await compose.fill('## Theme contrast probe\n\n**Bold text** and *emphasis* with a [link](https://example.com).\n\n> A quote with **bold emphasis** and `inline code`.\n\n- **A bold list item**\n\n| Column | Value |\n| --- | --- |\n| **A bold cell** | Text |\n\n```typescript\n// A readable comment\nconst answer: number = 42;\nconsole.log("A readable string");\n```');await compose.press('Enter');
+ const themedMessage=page.locator('.message-body').filter({hasText:'Theme contrast probe'});
+ for(const theme of ['Dark','Light','System']){
+  await page.getByRole('button',{name:'Workspace menu',exact:true}).click();await page.getByRole('menuitem',{name:'Appearance…',exact:true}).click();await page.getByRole('radio',{name:theme,exact:true}).click();await page.getByRole('button',{name:'Close appearance',exact:true}).click();
+  if(theme==='System')await page.emulateMedia({colorScheme:'dark'});
+  await expect(page.locator('html')).toHaveAttribute('data-theme',theme==='Light'?'light':'dark');
+  const unreadable=await themedMessage.evaluate(root=>{
+   const rgb=(value:string)=>value.match(/[\d.]+/g)!.map(Number);
+   const luminance=(value:number[])=>{const c=value.slice(0,3).map(n=>n/255).map(n=>n<=.04045?n/12.92:((n+.055)/1.055)**2.4);return c[0]*.2126+c[1]*.7152+c[2]*.0722;};
+   return Array.from(root.querySelectorAll('p,strong,em,h2,li,blockquote,th,td,code,.hljs-keyword,.hljs-string,.hljs-number,.hljs-comment')).flatMap(element=>{
+    const foreground=rgb(getComputedStyle(element).color);let ancestor:Element|null=element;let background:number[]=[];
+    while(ancestor){background=rgb(getComputedStyle(ancestor).backgroundColor);if(background.length===3||background[3]===1)break;ancestor=ancestor.parentElement;}
+    const a=luminance(foreground),b=luminance(background);const ratio=(Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+    return ratio<4.5?[{tag:element.tagName,className:element.className,ratio}]:[];
+   });
+  });
+  expect(unreadable,theme+' markdown contrast').toEqual([]);
+  await page.screenshot({path:join(tmpdir(),'grpvn-ui-markdown-'+theme.toLowerCase()+'.png')});
+ }
+ await page.emulateMedia({colorScheme:'light'});
+
  await page.evaluate(()=>{
   const state=window as any;state.__renderLatency=[];state.__codeNode=document.querySelector('.code-block code');const seen=new Set<string>();
   state.__latencyObserver=new MutationObserver(()=>{for(const article of document.querySelectorAll('article.message')){const id=article.getAttribute('data-message-id')||'';if(!seen.has(id)&&article.querySelector('.message-body')?.textContent?.includes('render-latency-probe-')){seen.add(id);const at=article.querySelector('time')?.getAttribute('datetime');if(at)state.__renderLatency.push(Date.now()-Date.parse(at));}}});state.__latencyObserver.observe(document.querySelector('.messages'),{subtree:true,childList:true,characterData:true});
@@ -52,7 +74,7 @@ test('mentions, code, attachments, member access and channel lifecycle',async({p
  await expect.poll(()=>page.evaluate(()=>(window as any).__renderLatency.length)).toBe(8);
  const latencies=await page.evaluate(()=>{(window as any).__latencyObserver.disconnect();return (window as any).__renderLatency as number[];});latencies.sort((a,b)=>a-b);console.log('Browser commit-to-DOM (ms): median='+latencies[4]+' p95='+latencies[7]);expect(latencies[7]).toBeLessThan(1000);expect(await page.evaluate(()=>(window as any).__codeNode===document.querySelector('.code-block code'))).toBe(true);page.off('request',recordLive);expect(liveRequests.filter(address=>address.includes('/v1/chat/participants'))).toHaveLength(0);expect(liveRequests.filter(address=>address.includes('/v1/chat/messages?')).every(address=>address.includes('after='))).toBe(true);
  await compose.fill('[broken](grpvn-mention:%)');await compose.press('Enter');await expect(page.locator('.message-body').filter({hasText:'broken'})).toBeVisible();
- await page.getByRole('button',{name:'Copy code',exact:true}).click();await expect(page.getByRole('button',{name:'Copy code',exact:true})).toHaveText('Copied');
+ await page.getByRole('button',{name:'Copy code',exact:true}).first().click();await expect(page.getByRole('button',{name:'Copy code',exact:true}).first()).toHaveText('Copied');
  await page.locator('input[type=file]').setInputFiles([{name:'pixel.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a2ioAAAAASUVORK5CYII=','base64')},{name:'example.ts',mimeType:'text/plain',buffer:Buffer.from('export const version: number = 13;\n')}]);
  await expect(page.locator('.draft-file.done')).toHaveCount(2,{timeout:15000});await page.getByRole('button',{name:'Send message',exact:true}).click();
  await expect(page.locator('.image-attachment img')).toBeVisible();const attachment=page.locator('.file-attachment').filter({hasText:'example.ts'});await expect(attachment).toBeVisible();await attachment.getByRole('button',{name:'Preview',exact:true}).click();await expect(page.getByRole('dialog',{name:'Preview example.ts'}).locator('.hljs-keyword').first()).toBeVisible();await friend.getByRole('textbox',{name:'Message #project'}).fill('A new message while the file preview is open');await friend.getByRole('textbox',{name:'Message #project'}).press('Enter');await expect(page.locator('.message-body').filter({hasText:'A new message while the file preview is open'})).toBeVisible();await expect(page.getByRole('dialog',{name:'Preview example.ts'})).toBeVisible();await page.getByRole('button',{name:'Close preview'}).click();
