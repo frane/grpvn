@@ -203,7 +203,8 @@ func TestDesktopWorkspaceSignInReusesHumanProfile(t *testing.T) {
 	if _, err = localDB.Exec("UPDATE remote_human_sessions SET expires_at=0"); err != nil {
 		t.Fatal(err)
 	}
-	mustSync(t, localDB, alias)
+	// Browsing must refresh without waiting for a daemon sync.
+	call("GET", local.URL+"/v1/chat/channels?browse=1&workspace="+url.QueryEscape(alias), "", nil)
 	reused := call("POST", local.URL+"/v1/workspace-connections", local.URL, map[string]string{"URL": remoteBase})
 	if reused["status"] != "connected" {
 		t.Fatal("reconnect asked for another sign-in", reused)
@@ -216,5 +217,35 @@ func TestDesktopWorkspaceSignInReusesHumanProfile(t *testing.T) {
 	status, _, _ = request("GET", callback, "", nil)
 	if status != 400 {
 		t.Fatal("authorization callback was replayed")
+	}
+	var savedAccess, savedRefresh string
+	_ = localDB.QueryRow("SELECT credential FROM local_credentials WHERE agent_name='' ").Scan(&savedAccess)
+	_ = localDB.QueryRow("SELECT refresh_token FROM remote_human_sessions").Scan(&savedRefresh)
+	call("POST", local.URL+"/v1/auth/logout?workspace="+url.QueryEscape(alias), local.URL, map[string]any{})
+	if call("GET", local.URL+"/v1/auth/session", "", nil)["authenticated"] != true {
+		t.Fatal("workspace sign-out ended the local account")
+	}
+	if call("GET", remoteBase+"/v1/auth/session", "", nil)["authenticated"] != true {
+		t.Fatal("desktop sign-out ended an independent browser session")
+	}
+	var sessionStatus, secret, remainingRefresh, retainedID string
+	_ = localDB.QueryRow("SELECT status,credential FROM local_credentials WHERE agent_name='' ").Scan(&sessionStatus, &secret)
+	_ = localDB.QueryRow("SELECT refresh_token,principal_id FROM remote_human_sessions").Scan(&remainingRefresh, &retainedID)
+	if sessionStatus != "signed_out" || secret != "" || remainingRefresh != "" || retainedID != registeredID {
+		t.Fatal("sign-out retained usable credentials or lost profile", sessionStatus, retainedID)
+	}
+	if status, _, _ = request("GET", local.URL+"/v1/chat/messages?target="+url.QueryEscape(created), "", nil); status != 403 {
+		t.Fatal("signed-out workspace cache remained visible", status)
+	}
+	var accessExpiry int64
+	_ = remoteDB.QueryRow("SELECT expires_at FROM credential_expiry WHERE credential_hash=?", credentialHash(savedAccess)).Scan(&accessExpiry)
+	var usableRefresh int
+	_ = remoteDB.QueryRow("SELECT COUNT(*) FROM oauth_refresh WHERE secret_hash=?", credentialHash(savedRefresh)).Scan(&usableRefresh)
+	if accessExpiry != 0 || usableRefresh != 0 {
+		t.Fatal("this device's tokens were not revoked")
+	}
+	reconnect := call("POST", local.URL+"/v1/workspace-connections", local.URL, map[string]string{"URL": remoteBase})
+	if reconnect["status"] != "waiting" {
+		t.Fatal("sign-out silently signed back in", reconnect["status"])
 	}
 }

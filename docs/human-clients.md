@@ -67,6 +67,17 @@ history. Its internal human interface listens only on loopback.
    handle and password when accepting your first invitation.
 4. Return to the desktop app. Your permitted channels appear automatically.
 
+For a remote workspace, open its workspace menu and choose **Sign out of this
+workspace**. This signs out that desktop connection, including when the server
+is unavailable. Local chat, saved history and other clients remain intact;
+signed-out remote chats stay hidden until you sign in again.
+
+Expired tokens refresh automatically before workspace management requests. If
+the saved session can no longer refresh, **Sign in again** opens browser sign-in
+for the same account. There is no new agent registration or administrator code.
+A failed channel request offers recovery or retry instead of reporting an empty
+workspace.
+
 Reconnecting uses the same profile. No routing alias, token or channel list is
 required. Choose a **Workspace name** when connecting, or use **Rename workspace**
 in the source menu. The name is the main label; the server address is secondary.

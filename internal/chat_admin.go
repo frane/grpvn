@@ -81,6 +81,9 @@ func (s *webServer) workspaceAccount(ctx context.Context, p *Principal, alias st
 	}
 	remote.DB = s.db
 	remote.Token = key.Secret
+	if err = refreshHumanRemote(ctx, s.db, remote); err != nil {
+		return Remote{}, err
+	}
 	return *remote, nil
 }
 
@@ -93,7 +96,7 @@ func (s *webServer) manage(w http.ResponseWriter, r *http.Request, p *Principal)
 		alias := r.URL.Query().Get("workspace")
 		remote, err := s.workspaceAccount(r.Context(), p, alias)
 		if err != nil {
-			apiError(w, 403, err.Error())
+			workspaceError(w, alias, err)
 			return true
 		}
 		q := r.URL.Query()
@@ -127,7 +130,7 @@ func (s *webServer) manage(w http.ResponseWriter, r *http.Request, p *Principal)
 		if len(q) > 0 {
 			endpoint += "?" + q.Encode()
 		}
-		err = remoteRequest(r.Context(), remote, r.Method, endpoint, body, &result)
+		err = s.workspaceRequest(r.Context(), remote, r.Method, endpoint, body, &result)
 		if path == "/v1/chat/participants" && r.Method == "GET" {
 			if err == nil {
 				cacheRemoteDirectory(s.db, alias, result)
@@ -146,10 +149,10 @@ func (s *webServer) manage(w http.ResponseWriter, r *http.Request, p *Principal)
 		}
 		if err != nil && path == "/v1/chat/invitations" && strings.Contains(strings.ToLower(err.Error()), "agent not found") {
 			body["Agent"] = ""
-			err = remoteRequest(r.Context(), remote, r.Method, endpoint, body, &result)
+			err = s.workspaceRequest(r.Context(), remote, r.Method, endpoint, body, &result)
 		}
 		if err != nil {
-			apiError(w, 403, err.Error())
+			workspaceError(w, alias, err)
 			return true
 		}
 		if path == "/v1/chat/channels" && r.Method == "GET" {

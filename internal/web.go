@@ -120,6 +120,9 @@ func (s *webServer) can(p *Principal, target string, write bool) bool {
 		return false
 	}
 	if s.local {
+		if alias, _, remote := splitRemoteConversation(target); remote && workspaceSignedOut(s.db, alias) {
+			return false
+		}
 		if _, _, direct := splitRemoteDMTarget(target); direct {
 			var owner string
 			var post bool
@@ -199,12 +202,12 @@ func mountWeb(mux *http.ServeMux, db *sql.DB, access *channelAccess, base string
 				if local && r.URL.Query().Get("workspace") != "" {
 					remote, err := s.workspaceAccount(r.Context(), p, r.URL.Query().Get("workspace"))
 					if err != nil {
-						apiError(w, 403, err.Error())
+						workspaceError(w, r.URL.Query().Get("workspace"), err)
 						return
 					}
 					var result map[string]any
-					if err = remoteRequest(r.Context(), remote, "GET", "/v1/auth/session", nil, &result); err != nil {
-						apiError(w, 503, "Workspace is unavailable")
+					if err = s.workspaceRequest(r.Context(), remote, "GET", "/v1/auth/session", nil, &result); err != nil {
+						workspaceError(w, r.URL.Query().Get("workspace"), err)
 						return
 					}
 					writeJSON(w, 200, result)
@@ -234,6 +237,10 @@ func mountWeb(mux *http.ServeMux, db *sql.DB, access *channelAccess, base string
 			}
 		case "/v1/auth/logout":
 			if r.Method == "POST" {
+				if local && r.URL.Query().Get("workspace") != "" {
+					s.signOutWorkspace(w, r, p, r.URL.Query().Get("workspace"))
+					return
+				}
 				if c, err := r.Cookie(s.sessionCookie()); err == nil {
 					db.Exec("DELETE FROM web_sessions WHERE secret_hash=?", credentialHash(c.Value))
 				}
@@ -681,6 +688,9 @@ func (s *webServer) handle(w http.ResponseWriter, r *http.Request, p *Principal)
 			out := []map[string]any{}
 			for _, remote := range remotes {
 				reg, _ := RemoteRegistration(s.db, remote.Name)
+				if status := workspaceSessionStatus(s.db, remote.ServerID); status != "" {
+					reg.Status = status
+				}
 				out = append(out, map[string]any{"name": remote.Name, "display_name": workspaceDisplayName(s.db, p.ID, remote), "url": remote.URL, "status": reg.Status, "error": remote.LastError, "last_sync": remote.LastSync})
 			}
 			writeJSON(w, 200, map[string]any{"sources": out})

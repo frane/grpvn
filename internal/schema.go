@@ -372,6 +372,9 @@ CREATE TABLE IF NOT EXISTS remote_channel_details (
  can_write INTEGER NOT NULL, is_open INTEGER NOT NULL, can_manage INTEGER NOT NULL,
  PRIMARY KEY(remote_name,channel)
 );
+CREATE TABLE IF NOT EXISTS human_refresh_leases (
+ server_id TEXT PRIMARY KEY,owner TEXT NOT NULL,lease_until INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS remote_human_sessions (
  server_id TEXT PRIMARY KEY, local_principal_id TEXT NOT NULL REFERENCES principals(id),
  principal_id TEXT NOT NULL, name TEXT NOT NULL, client_id TEXT NOT NULL, refresh_token TEXT NOT NULL, expires_at INTEGER NOT NULL

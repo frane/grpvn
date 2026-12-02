@@ -20,6 +20,34 @@ func mountOAuth(mux *http.ServeMux, db *sql.DB, base string, access *channelAcce
 	}
 	mountOAuthWaitingPage(mux, db, base)
 	mountBrowserInvitations(mux, db, base)
+	mux.HandleFunc("POST /oauth/revoke", func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, 8192)
+		if r.ParseForm() != nil {
+			oauthError(w, "invalid_request")
+			return
+		}
+		hash := credentialHash(r.PostForm.Get("token"))
+		tx, err := beginWrite(db)
+		if err != nil {
+			apiError(w, 500, "Could not sign out")
+			return
+		}
+		defer tx.Rollback()
+		if _, err = tx.Exec("UPDATE credential_expiry SET expires_at=0 WHERE credential_hash=? AND EXISTS(SELECT 1 FROM oauth_credentials WHERE credential_hash=?)", hash, hash); err != nil {
+			apiError(w, 500, "Could not sign out")
+			return
+		}
+		if _, err = tx.Exec("DELETE FROM oauth_refresh WHERE secret_hash=? AND client_id=?", hash, r.PostForm.Get("client_id")); err != nil {
+			apiError(w, 500, "Could not sign out")
+			return
+		}
+		if err = tx.Commit(); err != nil {
+			apiError(w, 500, "Could not sign out")
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, 200, map[string]bool{"ok": true})
+	})
 	resource := base + "/mcp"
 	mux.HandleFunc("GET /.well-known/oauth-protected-resource", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"resource": resource, "authorization_servers": []string{base}, "scopes_supported": []string{"grpvn.read", "grpvn.write"}})

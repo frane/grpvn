@@ -8,7 +8,7 @@ export type Person = { id: string; name: string; kind: 'human' | 'agent'; status
 export type Reaction={emoji:string;count:number;mine:boolean;people:{id:string;name:string}[]};
 export type Message = { seq: number; id: string; sender: string;profile_id?:string; target: string; body: string; chain_root: string; parent_id: string | null; created_at: number; kind: string; mine: boolean; pending: boolean;link?:string;edited_at?:number;edit_version?:string;reactions?:Reaction[];reply_count?:number;reply_unread?:number;last_reply_at?:number;reply_following?:boolean };
 export type Approval = { id:string;profile_id:string;name:string;code:string;channels:string[];client?:string;redirect?:string;expires_at?:number;notified?:boolean };
-export class ApiError extends Error { constructor(public status: number, message: string) { super(message); } }
+export class ApiError extends Error { constructor(public status: number, message: string,public code='',public workspace='') { super(message); } }
 const routes: Record<string,string> = {
  appearance:'/v1/chat/appearance','message-actions':'/v1/chat/message-actions','message-context':'/v1/chat/message',
  activity:'/v1/chat/activity',threads:'/v1/chat/threads','notification-settings':'/v1/chat/notification-settings','direct-conversations':'/v1/chat/direct-conversations',
@@ -20,7 +20,7 @@ export async function api<T>(path: string, body?: unknown, method?:string): Prom
   const endpoint=name.startsWith('people/')?'/v1/chat/participants/'+name.slice(7):name.startsWith('members/')?'/v1/members/'+name.slice(8):name.startsWith('connections/') ? '/v1/workspace-connections/'+name.slice(12) : name==='sources'&&body!==undefined&&method!=='PATCH' ? '/v1/workspace-connections' : name==='approvals'&&body!==undefined&&method!=='PATCH' ? '/v1/access-approvals' : routes[name];
   const response = await fetch(endpoint + (query ? '?' + query : ''), { credentials: 'same-origin',method:method||(body===undefined?'GET':'POST'), ...(body !== undefined ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) });
   const data = await response.json();
-  if (!response.ok) throw new ApiError(response.status, data.error || 'Something went wrong. Try again.');
+  if (!response.ok) throw new ApiError(response.status, data.error || 'Something went wrong. Try again.',data.code||'',data.workspace||'');
   return data;
 }
 export function fileURL(id:string,target:string){return '/v1/files/'+id+'?target='+encodeURIComponent(target);}

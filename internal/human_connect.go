@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -84,8 +85,8 @@ func connectHTTP(ctx context.Context, method, endpoint string, payload any, out 
 			Error string `json:"error"`
 		}
 		_ = json.NewDecoder(io.LimitReader(response.Body, 4096)).Decode(&failure)
-		if failure.Error == "invalid_grant" {
-			return fmt.Errorf("Sign in to this workspace again")
+		if failure.Error == "invalid_grant" || failure.Error == "access_denied" {
+			return errWorkspaceSignIn
 		}
 		return fmt.Errorf("Workspace sign-in failed (%d)", response.StatusCode)
 	}
@@ -140,13 +141,18 @@ func (s *webServer) startWorkspace(w http.ResponseWriter, r *http.Request, p *Pr
 			apiError(w, 400, "Could not restore this workspace")
 			return
 		}
-		if err = discoverWorkspaceChannels(ctx, s.db, *remote); err != nil {
-			apiError(w, 400, "Could not load workspace channels. Try again.")
+		err = refreshHumanRemote(ctx, s.db, remote)
+		if err == nil {
+			if err = discoverWorkspaceChannels(ctx, s.db, *remote); err == nil {
+				target := activeRemoteTarget(s.db, alias, p.ID)
+				writeJSON(w, 200, map[string]string{"status": "connected", "source": alias, "target": target})
+				return
+			}
+		}
+		if !errors.Is(err, errWorkspaceSignIn) {
+			workspaceError(w, alias, err)
 			return
 		}
-		target := activeRemoteTarget(s.db, alias, p.ID)
-		writeJSON(w, 200, map[string]string{"status": "connected", "source": alias, "target": target})
-		return
 	}
 	callback := "http://" + r.Host + "/oauth/callback"
 	var client struct {
@@ -316,6 +322,19 @@ func (s *webServer) workspaceCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
+	var previousID string
+	_ = tx.QueryRow("SELECT principal_id FROM remote_human_sessions WHERE server_id=?", server).Scan(&previousID)
+	if previousID != "" && previousID != id {
+		tx.Rollback()
+		fail(fmt.Errorf("Sign in with the account already connected to this workspace"))
+		return
+	}
+	var current string
+	if tx.QueryRow("SELECT status FROM workspace_signins WHERE state_hash=?", state).Scan(&current) != nil || current != "connecting" {
+		tx.Rollback()
+		fail(fmt.Errorf("Sign-in was cancelled"))
+		return
+	}
 	var pinned string
 	err = tx.QueryRow("SELECT server_id FROM remotes WHERE name=?", alias).Scan(&pinned)
 	if err != nil && err != sql.ErrNoRows {
@@ -392,40 +411,4 @@ func discoverWorkspaceChannels(ctx context.Context, db *sql.DB, remote Remote) e
 		}
 	}
 	return nil
-}
-func refreshHumanRemote(ctx context.Context, db *sql.DB, remote *Remote) error {
-	var client, refresh string
-	var expires int64
-	err := db.QueryRow("SELECT client_id,refresh_token,expires_at FROM remote_human_sessions WHERE server_id=?", remote.ServerID).Scan(&client, &refresh, &expires)
-	if err == sql.ErrNoRows {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if expires > time.Now().Add(time.Minute).UnixMilli() {
-		return nil
-	}
-	var tokens humanTokens
-	if err = connectHTTP(ctx, "POST", remote.URL+"/oauth/token", url.Values{"grant_type": {"refresh_token"}, "client_id": {client}, "refresh_token": {refresh}, "resource": {remote.URL + "/mcp"}}, &tokens); err != nil {
-		return err
-	}
-	tx, err := beginWrite(db)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err = tx.Exec("UPDATE remote_human_sessions SET refresh_token=?,expires_at=? WHERE server_id=?", tokens.Refresh, time.Now().Add(time.Duration(tokens.Expires)*time.Second).UnixMilli(), remote.ServerID); err != nil {
-		return err
-	}
-	if _, err = tx.Exec("UPDATE local_credentials SET credential=? WHERE server_id=? AND agent_name=''", tokens.Access, remote.ServerID); err != nil {
-		return err
-	}
-	if _, err = tx.Exec("UPDATE remotes SET token=? WHERE server_id=?", tokens.Access, remote.ServerID); err != nil {
-		return err
-	}
-	if err = tx.Commit(); err == nil {
-		remote.Token = tokens.Access
-	}
-	return err
 }

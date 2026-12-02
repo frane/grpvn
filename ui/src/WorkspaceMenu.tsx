@@ -1,7 +1,7 @@
 import React,{useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import {Bell,Bot,Check,ChevronDown,ExternalLink,Globe,Hash,Laptop,LogOut,Plus,Settings2,ShieldCheck,SunMoon,Users} from 'lucide-react';
 
-export type WorkspaceSource={name:string;display_name?:string;url:string};
+export type WorkspaceSource={name:string;display_name?:string;url:string;status?:string};
 type Props={local:boolean;workspace:string;workspaceName?:string;sources:WorkspaceSource[];account:string;admin:boolean;canInvite:boolean;requestCounts?:Record<string,number>;onSelect:(name:string)=>void;onAction:(action:string)=>void;onSignOut:()=>void};
 
 export function WorkspaceMenu({local,workspace,workspaceName,sources,account,admin,canInvite,requestCounts={},onSelect,onAction,onSignOut}:Props){
@@ -75,7 +75,8 @@ export function WorkspaceMenu({local,workspace,workspaceName,sources,account,adm
      {remote&&<button role="menuitem" aria-label="Connection requests…" tabIndex={-1} onClick={()=>action('approvals')}><ShieldCheck size={17}/><span>Connection requests…</span>{!!requestCounts[workspace]&&<b className="request-badge">{requestCounts[workspace]}</b>}</button>}
     </div>
    </>}
-   {!local&&<><div className="menu-rule" role="separator"/><button role="menuitem" tabIndex={-1} onClick={()=>{close(true);onSignOut();}}><LogOut size={17}/><span>Sign out of this workspace</span></button></>}
+   {local&&remote&&<><div className="menu-rule" role="separator"/><button role="menuitem" tabIndex={-1} onClick={()=>action('reconnect')}><LogOut size={17}/><span>{source?.status==='signed_out'?'Sign in to this workspace…':'Sign in again…'}</span></button></>}
+   {remote&&source?.status!=='signed_out'&&<><div className="menu-rule" role="separator"/><button role="menuitem" tabIndex={-1} onClick={()=>{close(true);onSignOut();}}><LogOut size={17}/><span>Sign out of this workspace</span></button></>}
   </div>}
  </div>;
 }

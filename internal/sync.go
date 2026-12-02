@@ -178,6 +178,12 @@ func syncScheduled(ctx context.Context, db *sql.DB, name string, base time.Durat
 	var failures []error
 	slots := make(chan struct{}, 4)
 	for _, remote := range remotes {
+		if workspaceNeedsSignIn(db, remote.ServerID) {
+			if force && name != "" {
+				return total, errWorkspaceSignIn
+			}
+			continue
+		}
 		wg.Go(func() {
 			select {
 			case slots <- struct{}{}:
