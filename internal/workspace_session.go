@@ -21,10 +21,10 @@ func workspaceNeedsSignIn(db dbtx, server string) bool {
 	status := workspaceSessionStatus(db, server)
 	return status == "signed_out" || status == "reauth_required"
 }
-func workspaceSignedOut(db dbtx, alias string) bool {
+func workspaceLocked(db dbtx, alias string) bool {
 	var status string
 	_ = db.QueryRow("SELECT c.status FROM remotes r JOIN local_credentials c ON c.server_id=r.server_id AND c.agent_name='' JOIN remote_human_sessions h ON h.server_id=r.server_id WHERE r.name=?", alias).Scan(&status)
-	return status == "signed_out"
+	return status == "signed_out" || status == "reauth_required"
 }
 func workspaceError(w http.ResponseWriter, alias string, err error) {
 	var failure *remoteHTTPError

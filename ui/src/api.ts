@@ -20,7 +20,11 @@ export async function api<T>(path: string, body?: unknown, method?:string): Prom
   const endpoint=name.startsWith('people/')?'/v1/chat/participants/'+name.slice(7):name.startsWith('members/')?'/v1/members/'+name.slice(8):name.startsWith('connections/') ? '/v1/workspace-connections/'+name.slice(12) : name==='sources'&&body!==undefined&&method!=='PATCH' ? '/v1/workspace-connections' : name==='approvals'&&body!==undefined&&method!=='PATCH' ? '/v1/access-approvals' : routes[name];
   const response = await fetch(endpoint + (query ? '?' + query : ''), { credentials: 'same-origin',method:method||(body===undefined?'GET':'POST'), ...(body !== undefined ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) });
   const data = await response.json();
-  if (!response.ok) throw new ApiError(response.status, data.error || 'Something went wrong. Try again.',data.code||'',data.workspace||'');
+  if (!response.ok) {
+    const workspace=data.workspace||new URLSearchParams(query).get('workspace')||'';
+    if(data.code==='workspace_sign_in_required'&&workspace)window.dispatchEvent(new CustomEvent('grpvn:workspace-sign-in-required',{detail:{workspace}}));
+    throw new ApiError(response.status, data.error || 'Something went wrong. Try again.',data.code||'',workspace);
+  }
   return data;
 }
 export function fileURL(id:string,target:string){return '/v1/files/'+id+'?target='+encodeURIComponent(target);}

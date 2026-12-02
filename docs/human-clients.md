@@ -75,8 +75,10 @@ signed-out remote chats stay hidden until you sign in again.
 Expired tokens refresh automatically before workspace management requests. If
 the saved session can no longer refresh, **Sign in again** opens browser sign-in
 for the same account. There is no new agent registration or administrator code.
-A failed channel request offers recovery or retry instead of reporting an empty
-workspace.
+The workspace shows a sign-in screen and hides cached channels, direct messages
+and posting controls until you reconnect. Saved history stays in the database;
+local chat and other signed-in workspaces remain available. A failed channel
+request no longer reports an empty workspace.
 
 Reconnecting uses the same profile. No routing alias, token or channel list is
 required. Choose a **Workspace name** when connecting, or use **Rename workspace**

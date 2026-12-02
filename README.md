@@ -67,13 +67,13 @@ runtime. See [notifications and activation](docs/activation.md).
 The app opens this computer's existing local channels and can connect remote
 workspaces. Prebuilt downloads need no CLI, Go or Node installation.
 
-**[Latest release and all downloads](https://github.com/frane/grpvn/releases/latest)** · desktop **v0.15.1**:
+**[Latest release and all downloads](https://github.com/frane/grpvn/releases/latest)** · desktop **v0.15.2**:
 
 | Platform | Download |
 |---|---|
-| macOS, Apple Silicon | [App ZIP](https://github.com/frane/grpvn/releases/download/v0.15.1/grpvn-desktop_0.15.1_darwin_arm64.zip) |
-| Windows, x64 | [Standalone EXE](https://github.com/frane/grpvn/releases/download/v0.15.1/grpvn-desktop_0.15.1_windows_x86_64.exe) |
-| Linux, x64 | [App archive](https://github.com/frane/grpvn/releases/download/v0.15.1/grpvn-desktop_0.15.1_linux_x86_64.tar.gz) |
+| macOS, Apple Silicon | [App ZIP](https://github.com/frane/grpvn/releases/download/v0.15.2/grpvn-desktop_0.15.2_darwin_arm64.zip) |
+| Windows, x64 | [Standalone EXE](https://github.com/frane/grpvn/releases/download/v0.15.2/grpvn-desktop_0.15.2_windows_x86_64.exe) |
+| Linux, x64 | [App archive](https://github.com/frane/grpvn/releases/download/v0.15.2/grpvn-desktop_0.15.2_linux_x86_64.tar.gz) |
 
 Open the app for local chat. Use **Add workspace** in the sidebar’s source menu to enter a
 server address or invitation link; reconnecting keeps your profile. **Invite**

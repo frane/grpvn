@@ -120,7 +120,7 @@ func (s *webServer) can(p *Principal, target string, write bool) bool {
 		return false
 	}
 	if s.local {
-		if alias, _, remote := splitRemoteConversation(target); remote && workspaceSignedOut(s.db, alias) {
+		if alias, _, remote := splitRemoteConversation(target); remote && workspaceLocked(s.db, alias) {
 			return false
 		}
 		if _, _, direct := splitRemoteDMTarget(target); direct {

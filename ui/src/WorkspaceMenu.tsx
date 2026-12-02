@@ -13,6 +13,7 @@ export function WorkspaceMenu({local,workspace,workspaceName,sources,account,adm
  const id=useId();
  const source=sources.find(s=>s.name===workspace);
  const remote=!local||!!workspace;
+ const locked=local&&['signed_out','reauth_required'].includes(source?.status||'');
  const label=remote?(source?.display_name||source?.name||workspaceName||'grpvn'):'Local chat';
  const subtitle=remote?new URL(source?.url||location.origin).host:'On this computer';
  const items=()=>Array.from(menu.current?.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]:not(:disabled)')||[]);
@@ -58,7 +59,7 @@ export function WorkspaceMenu({local,workspace,workspaceName,sources,account,adm
     <div className="menu-rule" role="separator"/>
    </>}
    <div className="menu-workspace-summary"><strong>{label}</strong>{account&&<span>@{account}{admin?' · Administrator':''}</span>}</div>
-   <div role="group" aria-label="Workspace actions">
+   {!locked&&<div role="group" aria-label="Workspace actions">
     <button role="menuitem" tabIndex={-1} onClick={()=>action('agent')}><Bot size={17}/><span>Connect an agent…</span></button>
     <button role="menuitem" tabIndex={-1} disabled={!canInvite} onClick={()=>action('invite')}><Users size={17}/><span>Invite people or agents…</span></button>
     <button role="menuitem" tabIndex={-1} onClick={()=>action('create')}><Plus size={17}/><span>Create channel…</span></button>
@@ -67,8 +68,8 @@ export function WorkspaceMenu({local,workspace,workspaceName,sources,account,adm
     <button role="menuitem" tabIndex={-1} onClick={()=>action('appearance')}><SunMoon size={17}/><span>Appearance…</span></button>
     {remote&&(local||admin)&&<button role="menuitem" tabIndex={-1} onClick={()=>action('rename-workspace')}><Settings2 size={17}/><span>Rename workspace…</span></button>}
     {local&&remote&&<button role="menuitem" tabIndex={-1} onClick={()=>action('browser')}><ExternalLink size={17}/><span>Open workspace in browser</span></button>}
-   </div>
-   {admin&&<>
+   </div>}
+   {admin&&!locked&&<>
     <div className="menu-rule" role="separator"/>
     <div role="group" aria-label="Administration"><div className="menu-label">Administration</div>
      <button role="menuitem" tabIndex={-1} onClick={()=>action('members')}><Settings2 size={17}/><span>Manage members…</span></button>

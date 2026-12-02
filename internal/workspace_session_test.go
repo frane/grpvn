@@ -94,6 +94,33 @@ func TestDesktopReopensCachedDMWithoutNetwork(t *testing.T) {
 	}
 }
 
+func TestDesktopExpiredSessionLocksCachedConversations(t *testing.T) {
+	db, person, remote := savedDesktopSession(t, "http://127.0.0.1:1")
+	target, err := ensureDirectThread(db, "work", person.ID, "peer-profile", "peer", "agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = Send(db, "peer", "#work/private", "Cached private history", "", false)
+	_, _ = Send(db, "peer", "#local", "Local history", "", false)
+	if _, err = db.Exec("UPDATE local_credentials SET status='reauth_required' WHERE server_id=?", remote.ServerID); err != nil {
+		t.Fatal(err)
+	}
+	service := &webServer{db: db, local: true}
+	for _, where := range []string{"#work/private", target} {
+		if service.can(person, where, false) || service.can(person, where, true) {
+			t.Fatal("expired workspace exposed cached conversation", where)
+		}
+	}
+	if !service.can(person, "#local", false) {
+		t.Fatal("expired remote blocked local chat")
+	}
+	var count int
+	_ = db.QueryRow("SELECT COUNT(*) FROM messages WHERE target='#work/private'").Scan(&count)
+	if count != 1 {
+		t.Fatal("locking an expired session deleted its history")
+	}
+}
+
 func TestDesktopSignOutWinsInFlightRefreshAndUnavailableRevocation(t *testing.T) {
 	started, release := make(chan struct{}), make(chan struct{})
 	var once sync.Once
