@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func inboxFixture(t *testing.T) (*webServer, http.Handler, func(string, string, any) (int, map[string]any)) {
@@ -42,6 +43,60 @@ func inboxFixture(t *testing.T) (*webServer, http.Handler, func(string, string, 
 		return w.Code, result
 	}
 	return s, h, call
+}
+
+func TestNotificationLeaseRetriesOnlyUnacknowledgedAlerts(t *testing.T) {
+	s, _, call := inboxFixture(t)
+	message, err := Send(s.db, "reef", "#dev", "@frane please review", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call("GET", "/v1/chat/activity", nil)
+	claim := func() (int64, int) {
+		code, result := call("PATCH", "/v1/chat/activity", map[string]any{"IDs": []string{message.ID}, "Notify": true, "Lease": true})
+		if code != 200 {
+			t.Fatal(code, result)
+		}
+		return int64(result["claim"].(float64)), len(result["claimed"].([]any))
+	}
+	first, count := claim()
+	if count != 1 {
+		t.Fatal("first client did not claim the alert")
+	}
+	if _, count = claim(); count != 0 {
+		t.Fatal("concurrent client duplicated an active lease")
+	}
+	if code, _ := call("PATCH", "/v1/chat/activity", map[string]any{"IDs": []string{message.ID}, "Claim": first, "Result": "failed"}); code != 200 {
+		t.Fatal(code)
+	}
+	_, count = claim()
+	if count != 1 {
+		t.Fatal("failed native delivery permanently consumed an alert")
+	}
+	// An abandoned client eventually releases the alert without marking it read.
+	var principal string
+	_ = s.db.QueryRow("SELECT id FROM principals WHERE name='frane'").Scan(&principal)
+	if _, err = s.db.Exec("UPDATE human_inbox SET notified_at=? WHERE principal_id=? AND message_id=?", -(time.Now().UnixMicro() - 1), principal, message.ID); err != nil {
+		t.Fatal(err)
+	}
+	third, count := claim()
+	if count != 1 {
+		t.Fatal("expired delivery lease was never retried")
+	}
+	// An old callback cannot reset a later lease.
+	call("PATCH", "/v1/chat/activity", map[string]any{"IDs": []string{message.ID}, "Claim": first, "Result": "failed"})
+	if _, count = claim(); count != 0 {
+		t.Fatal("stale failure reset a newer lease")
+	}
+	call("PATCH", "/v1/chat/activity", map[string]any{"IDs": []string{message.ID}, "Claim": third, "Result": "sent"})
+	if _, count = claim(); count != 0 {
+		t.Fatal("acknowledged alert replayed")
+	}
+	var read int64
+	_ = s.db.QueryRow("SELECT read_at FROM human_inbox WHERE principal_id=? AND message_id=?", principal, message.ID).Scan(&read)
+	if read != 0 {
+		t.Fatal("notification delivery marked the conversation read")
+	}
 }
 func TestHumanInboxUsesExplicitSignalsAndRetainsUnreadThreads(t *testing.T) {
 	s, _, call := inboxFixture(t)

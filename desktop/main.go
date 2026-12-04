@@ -58,6 +58,14 @@ func main() {
 			go notifier.handle(command, func(value any) { dispatchNotificationReply(window, value) })
 			return
 		}
+		if command.Type == "openNotificationSettings" {
+			if runtime.GOOS == "darwin" {
+				_ = app.Browser.OpenURL("x-apple.systempreferences:com.apple.Notifications-Settings.extension")
+			} else if runtime.GOOS == "windows" {
+				_ = app.Browser.OpenURL("ms-settings:notifications")
+			}
+			return
+		}
 		if !allowedExternalURL(command.Type, command.URL) {
 			return
 		}

@@ -42,7 +42,9 @@ export function openEmailDraft(to:string,subject:string,body:string){
  else window.location.href=target;
 }
 
-export type NotificationPermissionState={supported:boolean;granted:boolean;error?:string};
+export type NotificationPermissionState={supported:boolean;granted:boolean;platform?:string;error?:string};
+export function isNativeDesktop(){const host=window as NativeWindow;return !!(host._wails?.invoke||host.chrome?.webview?.postMessage||host.webkit?.messageHandlers?.external?.postMessage);}
+export function openNotificationSettings(){const host=window as NativeWindow;const message=JSON.stringify({Type:'openNotificationSettings'});if(host._wails?.invoke)host._wails.invoke(message);else if(host.chrome?.webview)host.chrome.webview.postMessage(message);else if(host.webkit?.messageHandlers?.external)host.webkit.messageHandlers.external.postMessage(message);}
 export type ChatNotification={id:string;title:string;body:string;target:string;root:string;sound:boolean;action?:'requests';workspace?:string};
 function nativeNotification(command:Record<string,unknown>):Promise<NotificationPermissionState>|null{
  const host=window as NativeWindow;

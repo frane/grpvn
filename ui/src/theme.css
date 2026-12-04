@@ -72,3 +72,7 @@
 .message.linked-message { outline: 1px solid var(--accent); outline-offset: -1px; background: var(--hover); }
 .message-reactions:not(:has(.reaction)) { min-height: 0; height: 0; margin: 0; }
 .message-reactions:not(:has(.reaction))>.add-reaction { position: absolute; right: 0; bottom: 2px; }
+.notification-test { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
+.notification-test .text-button { margin: 0; }
+.notification-test p { width: 100%; margin: 0; font-size: 12px; }
+:root[data-theme=dark] .channel b { background: none; }

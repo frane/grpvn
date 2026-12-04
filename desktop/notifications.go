@@ -105,7 +105,7 @@ func (n *desktopNotifications) handle(command desktopCommand, reply func(any)) {
 		}
 		return
 	}
-	result := map[string]any{"requestID": command.RequestID, "supported": n.notificationError == nil, "granted": false}
+	result := map[string]any{"requestID": command.RequestID, "supported": n.notificationError == nil, "granted": false, "platform": runtime.GOOS}
 	var err error
 	granted := false
 	if n.notificationError != nil {

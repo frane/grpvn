@@ -11,7 +11,7 @@ import {Reactions} from './Reactions';
 import {EditMessage} from './EditMessage';
 import {DeliveryStatus} from './DeliveryStatus';
 import {ConversationEntry,useConversationViewport} from './useConversationViewport';
-import {initializeDesktopBridge,openExternal,setUnreadBadge,syncTrayState} from './platform';
+import {initializeDesktopBridge,isNativeDesktop,requestNotificationPermission,openExternal,setUnreadBadge,syncTrayState} from './platform';
 initializeDesktopBridge();
 import {AccessRequestToast,useAccessRequests,PendingAccess} from './AccessRequests';
 import {Composer} from './Composer';
@@ -127,6 +127,8 @@ function App() {
   },[]);
   const needs=useNeedsYou(session?.authenticated?session.profile?.id:undefined,fail);
   const access=useAccessRequests(session||undefined,connections,needs.settings);
+  const[notificationEnableBusy,setNotificationEnableBusy]=useState(false);
+  async function enableNotifications(){if(notificationEnableBusy)return;setNotificationEnableBusy(true);try{const permission=await requestNotificationPermission();await needs.save({...needs.settings,desktop:permission.granted});setToast(permission.granted?'Notifications enabled.':'Notifications remain off.');}catch(error){fail(error);}finally{setNotificationEnableBusy(false);}}
   const requestCounts=useMemo(()=>access.items.reduce<Record<string,number>>((counts,item)=>{counts[item.workspace]=(counts[item.workspace]||0)+1;return counts;},{}),[access.items]);
   useEffect(()=>setUnreadBadge(needs.unread+access.items.length),[needs.unread,access.items.length]);
   const traySources=JSON.stringify(session?.local?[{id:'',label:'Local chat'},...connections.map(source=>({id:source.name,label:source.display_name||source.name}))]:[{id:'',label:session?.workspace_name||location.host}]);
@@ -343,6 +345,7 @@ function App() {
         <button className={tab==='chats'?'active':''} aria-current={tab==='chats'?'page':undefined} title="Conversations" onClick={()=>select(target)}><MessageSquare size={17}/><span className="nav-label">Conversations</span></button>
         <button className={tab==='attention'?'active':''} aria-current={tab==='attention'?'page':undefined} title="Needs you" onClick={()=>{setTab('attention');setSidebar(false);void needs.refresh(true).catch(fail);}}><InboxIcon size={17}/><span className="nav-label">Needs you</span>{needs.unread+access.items.length>0&&<b>{needs.unread+access.items.length}</b>}</button>
         <button className={tab==='people'?'active':''} aria-current={tab==='people'?'page':undefined} title="People & agents" onClick={()=>{setTab('people');setSidebar(false);}}><Users size={17}/><span className="nav-label">People & agents</span></button>
+        {session.local&&isNativeDesktop()&&needs.settings.configured===false&&<div className="notification-setup"><button disabled={notificationEnableBusy} onClick={()=>void enableNotifications()}><Bell size={16}/><span>Enable notifications</span></button><button className="icon" aria-label="Dismiss notification setup" onClick={()=>void needs.save(needs.settings).catch(fail)}><X size={13}/></button></div>}
       </nav>
       <div className="index-heading"><h2>Channels</h2><button className="icon" aria-label="Create channel" title="Create channel" onClick={()=>createChannel(activeWorkspace||undefined)}><Plus size={17}/></button></div>
       <div className="side-search"><Search size={15} /><input aria-label="Find a conversation" placeholder="Find a conversation" value={search} onChange={e => setSearch(e.target.value)} /></div>

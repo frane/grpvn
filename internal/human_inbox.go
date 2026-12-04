@@ -9,15 +9,16 @@ import (
 )
 
 type notificationSettings struct {
-	Level   string `json:"level"`
-	Desktop bool   `json:"desktop"`
-	Preview bool   `json:"preview"`
-	Sound   bool   `json:"sound"`
+	Level      string `json:"level"`
+	Desktop    bool   `json:"desktop"`
+	Preview    bool   `json:"preview"`
+	Sound      bool   `json:"sound"`
+	Configured bool   `json:"configured"`
 }
 
 func inboxNotificationSettings(db dbtx, id string) notificationSettings {
 	settings := notificationSettings{Level: "important"}
-	_ = db.QueryRow("SELECT level,desktop,preview,sound FROM human_notifications WHERE principal_id=?", id).Scan(&settings.Level, &settings.Desktop, &settings.Preview, &settings.Sound)
+	settings.Configured = db.QueryRow("SELECT level,desktop,preview,sound FROM human_notifications WHERE principal_id=?", id).Scan(&settings.Level, &settings.Desktop, &settings.Preview, &settings.Sound) == nil
 	return settings
 }
 func touchPersonalMetadata(db dbtx, id string) error {
@@ -248,12 +249,42 @@ func (s *webServer) activity(w http.ResponseWriter, r *http.Request, p *Principa
 			IDs    []string
 			All    bool
 			Notify bool
+			Lease  bool
+			Claim  int64
+			Result string
 		}
 		if !webDecode(w, r, &a) {
 			return
 		}
 		if len(a.IDs) > 100 {
 			apiError(w, 400, "Select up to 100 items")
+			return
+		}
+		if a.Result != "" {
+			if a.Claim <= 0 || a.All || a.Notify || (a.Result != "sent" && a.Result != "failed") {
+				apiError(w, 400, "Invalid notification receipt")
+				return
+			}
+			tx, err := beginWrite(s.db)
+			if err != nil {
+				apiError(w, 500, "Could not settle notification")
+				return
+			}
+			defer tx.Rollback()
+			var value int64
+			if a.Result == "sent" {
+				value = time.Now().UnixMilli()
+			}
+			for _, id := range a.IDs {
+				if _, err = tx.Exec("UPDATE human_inbox SET notified_at=? WHERE principal_id=? AND message_id=? AND notified_at=?", value, p.ID, id, -a.Claim); err != nil {
+					break
+				}
+			}
+			if err != nil || tx.Commit() != nil {
+				apiError(w, 500, "Could not settle notification")
+				return
+			}
+			writeJSON(w, 200, map[string]any{"ok": true})
 			return
 		}
 		if !a.Notify {
@@ -291,13 +322,18 @@ func (s *webServer) activity(w http.ResponseWriter, r *http.Request, p *Principa
 		}
 
 		now := time.Now().UnixMilli()
+		claim := time.Now().Add(time.Minute).UnixMicro()
 		claimed := []string{}
 		if a.All {
 			_, err = tx.Exec("UPDATE human_inbox SET read_at=? WHERE principal_id=? AND read_at=0", now, p.ID)
 		} else {
 			for _, id := range a.IDs {
 				if a.Notify {
-					result, e := tx.Exec("UPDATE human_inbox SET notified_at=? WHERE principal_id=? AND message_id=? AND notified_at=0 AND read_at=0", now, p.ID, id)
+					value := now
+					if a.Lease {
+						value = -claim
+					}
+					result, e := tx.Exec("UPDATE human_inbox SET notified_at=? WHERE principal_id=? AND message_id=? AND (notified_at=0 OR (notified_at<0 AND notified_at>=?)) AND read_at=0", value, p.ID, id, -time.Now().UnixMicro())
 					if e != nil {
 						err = e
 						break
@@ -327,7 +363,7 @@ func (s *webServer) activity(w http.ResponseWriter, r *http.Request, p *Principa
 			apiError(w, 500, "Could not update inbox")
 			return
 		}
-		writeJSON(w, 200, map[string]any{"ok": true, "claimed": claimed})
+		writeJSON(w, 200, map[string]any{"ok": true, "claimed": claimed, "claim": claim})
 		return
 	}
 	if r.Method != "GET" {
@@ -473,5 +509,6 @@ func (s *webServer) notificationPreferences(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	_ = touchPersonalMetadata(s.db, p.ID)
+	settings.Configured = true
 	writeJSON(w, 200, settings)
 }

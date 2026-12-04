@@ -245,6 +245,13 @@ the original has left the recent channel history. Reading a channel does not
 clear replies in a thread you have not opened.
 
 Open **Notification settings** in the workspace menu to enable system alerts.
+Native clients offer a dismissible sidebar action for profiles without a saved
+preference; setup never blocks another action.
+Choose **Enable notifications** and allow the operating-system prompt. Use
+**Send test notification** to check this device; the macOS and Windows clients
+also link to system notification settings. Returning from those settings
+refreshes the app's permission status. A saved app preference alone does not
+mean macOS has allowed alerts.
 The default is important activity; you can select every message or pause alerts.
 Mute keeps a conversation quiet without stopping synchronization. Message
 previews and sounds are optional and off initially. Rapid messages in one
