@@ -73,6 +73,48 @@ func TestDesktopConcurrentRefreshUsesOneRotatingToken(t *testing.T) {
 	}
 }
 
+func TestDesktopTemporaryRefreshFailurePreservesSignIn(t *testing.T) {
+	for _, kind := range []string{"timeout", "gateway", "rate-limit", "truncated"} {
+		t.Run(kind, func(t *testing.T) {
+			release := make(chan struct{})
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch kind {
+				case "timeout":
+					select {
+					case <-r.Context().Done():
+					case <-release:
+					}
+				case "gateway":
+					writeJSON(w, 503, map[string]string{"error": "invalid_grant"})
+				case "rate-limit":
+					writeJSON(w, 429, map[string]string{"error": "invalid_grant"})
+				case "truncated":
+					w.Write([]byte(`{"access_token":`))
+				}
+			}))
+			defer func() { close(release); server.Close() }()
+			db, person, remote := savedDesktopSession(t, server.URL)
+			ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+			defer cancel()
+			err := refreshHumanRemote(ctx, db, &remote)
+			if err == nil || errors.Is(err, errWorkspaceSignIn) || workspaceNeedsSignIn(db, remote.ServerID) {
+				t.Fatal("temporary failure required signing in", err)
+			}
+			var secret, refresh, profile string
+			_ = db.QueryRow("SELECT credential FROM local_credentials WHERE server_id=?", remote.ServerID).Scan(&secret)
+			_ = db.QueryRow("SELECT refresh_token,principal_id FROM remote_human_sessions WHERE server_id=?", remote.ServerID).Scan(&refresh, &profile)
+			if secret != "old-access" || refresh != "old-refresh" || profile != "remote-person" || !(&webServer{db: db, local: true}).can(person, "#work/private", false) {
+				t.Fatal("connectivity failure discarded credentials or locked cached chat")
+			}
+			w := httptest.NewRecorder()
+			workspaceError(w, remote.Name, err)
+			if w.Code != 503 || !bytes.Contains(w.Body.Bytes(), []byte("workspace_unavailable")) || bytes.Contains(w.Body.Bytes(), []byte("workspace_sign_in_required")) {
+				t.Fatal("connectivity error was presented as sign-in failure", w.Code, w.Body.String())
+			}
+		})
+	}
+}
+
 func TestDesktopReopensCachedDMWithoutNetwork(t *testing.T) {
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { requests.Add(1); http.Error(w, "offline", 503) }))
@@ -95,15 +137,19 @@ func TestDesktopReopensCachedDMWithoutNetwork(t *testing.T) {
 }
 
 func TestDesktopExpiredSessionLocksCachedConversations(t *testing.T) {
-	db, person, remote := savedDesktopSession(t, "http://127.0.0.1:1")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 400, map[string]string{"error": "invalid_grant"})
+	}))
+	defer server.Close()
+	db, person, remote := savedDesktopSession(t, server.URL)
 	target, err := ensureDirectThread(db, "work", person.ID, "peer-profile", "peer", "agent")
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, _ = Send(db, "peer", "#work/private", "Cached private history", "", false)
 	_, _ = Send(db, "peer", "#local", "Local history", "", false)
-	if _, err = db.Exec("UPDATE local_credentials SET status='reauth_required' WHERE server_id=?", remote.ServerID); err != nil {
-		t.Fatal(err)
+	if err = refreshHumanRemote(context.Background(), db, &remote); !errors.Is(err, errWorkspaceSignIn) || !workspaceNeedsSignIn(db, remote.ServerID) {
+		t.Fatal("an explicit rejected credential did not require sign-in", err)
 	}
 	service := &webServer{db: db, local: true}
 	for _, where := range []string{"#work/private", target} {

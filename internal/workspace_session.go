@@ -11,6 +11,7 @@ import (
 )
 
 var errWorkspaceSignIn = errors.New("Sign in to this workspace again")
+var errRefreshResponseExpired = errors.New("the recovered access token needs refreshing")
 
 func workspaceSessionStatus(db dbtx, server string) string {
 	var status string
@@ -36,12 +37,22 @@ func workspaceError(w http.ResponseWriter, alias string, err error) {
 		apiError(w, failure.Status, failure.Message)
 		return
 	}
-	apiError(w, 503, err.Error())
+	writeJSON(w, 503, map[string]any{"error": "Cannot reach this workspace right now. Check your connection and try again.", "code": "workspace_unavailable", "workspace": alias})
 }
 
 // Every process uses the same short lease because refresh tokens rotate once.
 // Network I/O is outside the database transaction; sign-out wins via the token CAS.
 func refreshHumanRemote(ctx context.Context, db *sql.DB, remote *Remote, force ...bool) error {
+	for i := 0; i < 2; i++ {
+		err := refreshHumanRemoteAttempt(ctx, db, remote, force...)
+		if !errors.Is(err, errRefreshResponseExpired) {
+			return err
+		}
+	}
+	return fmt.Errorf("Workspace refresh is temporarily unavailable; try again")
+}
+
+func refreshHumanRemoteAttempt(ctx context.Context, db *sql.DB, remote *Remote, force ...bool) error {
 	var currentToken, status string
 	var validUntil int64
 	err := db.QueryRow("SELECT c.credential,c.status,h.expires_at FROM remote_human_sessions h JOIN local_credentials c ON c.server_id=h.server_id AND c.agent_name='' WHERE h.server_id=?", remote.ServerID).Scan(&currentToken, &status, &validUntil)
@@ -62,7 +73,7 @@ func refreshHumanRemote(ctx context.Context, db *sql.DB, remote *Remote, force .
 	if err != nil {
 		return err
 	}
-	var client, refresh string
+	var client, refresh, requestKey string
 	for {
 		tx, e := beginWrite(db)
 		if e != nil {
@@ -104,6 +115,16 @@ func refreshHumanRemote(ctx context.Context, db *sql.DB, remote *Remote, force .
 			return e
 		}
 		n, _ := result.RowsAffected()
+		if n > 0 {
+			_, e = tx.Exec("INSERT INTO human_refresh_attempts(server_id,refresh_hash,request_key) VALUES(?,?,?) ON CONFLICT(server_id) DO UPDATE SET refresh_hash=excluded.refresh_hash,request_key=excluded.request_key WHERE human_refresh_attempts.refresh_hash<>excluded.refresh_hash", remote.ServerID, credentialHash(refresh), owner)
+			if e == nil {
+				e = tx.QueryRow("SELECT request_key FROM human_refresh_attempts WHERE server_id=?", remote.ServerID).Scan(&requestKey)
+			}
+			if e != nil {
+				tx.Rollback()
+				return e
+			}
+		}
 		if e = tx.Commit(); e != nil {
 			return e
 		}
@@ -118,7 +139,7 @@ func refreshHumanRemote(ctx context.Context, db *sql.DB, remote *Remote, force .
 	}
 	defer db.Exec("DELETE FROM human_refresh_leases WHERE server_id=? AND owner=?", remote.ServerID, owner)
 	var tokens humanTokens
-	err = connectHTTP(ctx, "POST", remote.URL+"/oauth/token", url.Values{"grant_type": {"refresh_token"}, "client_id": {client}, "refresh_token": {refresh}, "resource": {remote.URL + "/mcp"}}, &tokens)
+	err = connectHTTP(ctx, "POST", remote.URL+"/oauth/token", url.Values{"grant_type": {"refresh_token"}, "client_id": {client}, "refresh_token": {refresh}, "resource": {remote.URL + "/mcp"}}, &tokens, requestKey)
 	if err != nil {
 		if errors.Is(err, errWorkspaceSignIn) {
 			_, _ = db.Exec("UPDATE local_credentials SET status='reauth_required' WHERE server_id=? AND agent_name='' AND status<>'signed_out' AND EXISTS(SELECT 1 FROM remote_human_sessions WHERE server_id=? AND refresh_token=?)", remote.ServerID, remote.ServerID, refresh)
@@ -126,7 +147,7 @@ func refreshHumanRemote(ctx context.Context, db *sql.DB, remote *Remote, force .
 		}
 		return err
 	}
-	if tokens.Access == "" || tokens.Refresh == "" || tokens.Expires <= 0 {
+	if tokens.Access == "" || tokens.Refresh == "" || tokens.Expires < 0 {
 		return fmt.Errorf("Workspace returned an invalid sign-in response")
 	}
 	tx, err := beginWrite(db)
@@ -140,7 +161,10 @@ func refreshHumanRemote(ctx context.Context, db *sql.DB, remote *Remote, force .
 	}
 	n, _ := result.RowsAffected()
 	if n != 1 {
-		return errWorkspaceSignIn
+		if workspaceNeedsSignIn(tx, remote.ServerID) {
+			return errWorkspaceSignIn
+		}
+		return fmt.Errorf("Workspace refresh changed in another process; try again")
 	}
 	if _, err = tx.Exec("UPDATE local_credentials SET credential=?,status='active' WHERE server_id=? AND agent_name='' AND status<>'signed_out'", tokens.Access, remote.ServerID); err != nil {
 		return err
@@ -148,8 +172,14 @@ func refreshHumanRemote(ctx context.Context, db *sql.DB, remote *Remote, force .
 	if _, err = tx.Exec("UPDATE remotes SET token=? WHERE server_id=?", tokens.Access, remote.ServerID); err != nil {
 		return err
 	}
+	if _, err = tx.Exec("DELETE FROM human_refresh_attempts WHERE server_id=? AND refresh_hash=?", remote.ServerID, credentialHash(refresh)); err != nil {
+		return err
+	}
 	if err = tx.Commit(); err == nil {
 		remote.Token = tokens.Access
+		if tokens.Expires == 0 {
+			return errRefreshResponseExpired
+		}
 	}
 	return err
 }
@@ -196,6 +226,7 @@ func (s *webServer) signOutWorkspace(w http.ResponseWriter, r *http.Request, p *
 		{"UPDATE remote_human_sessions SET refresh_token='',expires_at=0 WHERE server_id=?", []any{remote.ServerID}},
 		{"UPDATE remotes SET token='',last_error='' WHERE server_id=?", []any{remote.ServerID}},
 		{"DELETE FROM human_refresh_leases WHERE server_id=?", []any{remote.ServerID}},
+		{"DELETE FROM human_refresh_attempts WHERE server_id=?", []any{remote.ServerID}},
 		{"UPDATE workspace_signins SET status='failed',detail='Signed out',verifier='' WHERE server_id=? AND local_principal_id=? AND status IN('waiting','connecting')", []any{remote.ServerID, p.ID}},
 	} {
 		if _, err = tx.Exec(change.query, change.args...); err != nil {

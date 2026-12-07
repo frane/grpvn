@@ -56,9 +56,12 @@ func coordinatorURL(input string) (string, string, error) {
 	u.Fragment = ""
 	return strings.TrimRight(u.String(), "/"), invite, nil
 }
-func connectHTTP(ctx context.Context, method, endpoint string, payload any, out any) error {
+func connectHTTP(ctx context.Context, method, endpoint string, payload any, out any, requestKey ...string) error {
 	var body io.Reader
 	headers := http.Header{"Accept": []string{"application/json"}}
+	if len(requestKey) > 0 {
+		headers.Set("Idempotency-Key", requestKey[0])
+	}
 	if form, ok := payload.(url.Values); ok {
 		body = strings.NewReader(form.Encode())
 		headers.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -85,7 +88,7 @@ func connectHTTP(ctx context.Context, method, endpoint string, payload any, out 
 			Error string `json:"error"`
 		}
 		_ = json.NewDecoder(io.LimitReader(response.Body, 4096)).Decode(&failure)
-		if failure.Error == "invalid_grant" || failure.Error == "access_denied" {
+		if response.StatusCode == http.StatusBadRequest && (failure.Error == "invalid_grant" || failure.Error == "access_denied") {
 			return errWorkspaceSignIn
 		}
 		return fmt.Errorf("Workspace sign-in failed (%d)", response.StatusCode)
@@ -112,7 +115,7 @@ func (s *webServer) startWorkspace(w http.ResponseWriter, r *http.Request, p *Pr
 	defer cancel()
 	var info serverInfo
 	if err = remoteServerInfo(ctx, Remote{URL: base}, &info); err != nil {
-		apiError(w, 400, err.Error())
+		workspaceError(w, "", err)
 		return
 	}
 	if !info.Web {

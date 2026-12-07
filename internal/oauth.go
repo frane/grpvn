@@ -33,6 +33,10 @@ func mountOAuth(mux *http.ServeMux, db *sql.DB, base string, access *channelAcce
 			return
 		}
 		defer tx.Rollback()
+		if err = revokeRefreshReceipt(tx, hash, r.PostForm.Get("client_id")); err != nil {
+			apiError(w, 500, "Could not sign out")
+			return
+		}
 		if _, err = tx.Exec("UPDATE credential_expiry SET expires_at=0 WHERE credential_hash=? AND EXISTS(SELECT 1 FROM oauth_credentials WHERE credential_hash=?)", hash, hash); err != nil {
 			apiError(w, 500, "Could not sign out")
 			return
@@ -265,6 +269,23 @@ func mountOAuth(mux *http.ServeMux, db *sql.DB, base string, access *channelAcce
 		}
 		defer tx.Rollback()
 		var principalID, scope string
+		requestKey := r.Header.Get("Idempotency-Key")
+		if f.Get("grant_type") == "refresh_token" && requestKey != "" {
+			if !validRefreshRequestKey(requestKey) {
+				oauthError(w, "invalid_request")
+				return
+			}
+			tokens, savedScope, replayErr := replayRefreshReceipt(tx, f.Get("refresh_token"), requestKey, f.Get("client_id"), resource)
+			if replayErr == nil {
+				w.Header().Set("Cache-Control", "no-store")
+				writeJSON(w, 200, map[string]any{"access_token": tokens.Access, "refresh_token": tokens.Refresh, "token_type": "Bearer", "expires_in": tokens.Expires, "scope": savedScope, "resource": resource})
+				return
+			}
+			if replayErr != sql.ErrNoRows {
+				apiError(w, 500, "cannot recover token response")
+				return
+			}
+		}
 		switch f.Get("grant_type") {
 		case "authorization_code":
 			var client, redirect, challenge, target string
@@ -274,6 +295,10 @@ func mountOAuth(mux *http.ServeMux, db *sql.DB, base string, access *channelAcce
 			err := tx.QueryRow("SELECT o.client_id,o.principal_id,o.redirect_uri,o.challenge,o.scope,o.resource,o.expires_at,o.consumed,COALESCE(a.approved,1) FROM oauth_requests o LEFT JOIN oauth_request_approvals a ON a.request_id=o.id WHERE o.code_hash=?", credentialHash(f.Get("code"))).Scan(&client, &principalID, &redirect, &challenge, &scope, &target, &expires, &consumed, &approved)
 			verifier := f.Get("code_verifier")
 			sum := sha256.Sum256([]byte(verifier))
+			if err != nil && err != sql.ErrNoRows {
+				apiError(w, 500, "cannot issue token")
+				return
+			}
 			if err != nil || !approved || consumed || expires <= time.Now().UnixMilli() || client != f.Get("client_id") || redirect != f.Get("redirect_uri") || len(verifier) < 43 || len(verifier) > 128 || base64.RawURLEncoding.EncodeToString(sum[:]) != challenge || target != resource {
 				oauthError(w, "invalid_grant")
 				return
@@ -286,7 +311,11 @@ func mountOAuth(mux *http.ServeMux, db *sql.DB, base string, access *channelAcce
 			var client, target string
 			var expires int64
 			err := tx.QueryRow("SELECT principal_id,client_id,resource,scope,expires_at FROM oauth_refresh WHERE secret_hash=?", credentialHash(f.Get("refresh_token"))).Scan(&principalID, &client, &target, &scope, &expires)
-			if err != nil || expires <= time.Now().UnixMilli() || client != f.Get("client_id") || target != resource {
+			if err != nil && err != sql.ErrNoRows {
+				apiError(w, 500, "cannot refresh token")
+				return
+			}
+			if err == sql.ErrNoRows || expires <= time.Now().UnixMilli() || client != f.Get("client_id") || target != resource {
 				oauthError(w, "invalid_grant")
 				return
 			}
@@ -299,6 +328,10 @@ func mountOAuth(mux *http.ServeMux, db *sql.DB, base string, access *channelAcce
 			return
 		}
 		p, err := findPrincipal(tx, "id=?", principalID)
+		if err != nil && err != sql.ErrNoRows {
+			apiError(w, 500, "cannot issue token")
+			return
+		}
 		if err != nil || p.Status != "active" {
 			oauthError(w, "access_denied")
 			return
@@ -332,6 +365,12 @@ func mountOAuth(mux *http.ServeMux, db *sql.DB, base string, access *channelAcce
 		if _, err := tx.Exec("INSERT INTO oauth_access(credential_hash,scope,resource) VALUES(?,?,?) ON CONFLICT(credential_hash) DO UPDATE SET scope=excluded.scope,resource=excluded.resource", credentialHash(access), scope, resource); err != nil {
 			apiError(w, 500, "cannot issue token")
 			return
+		}
+		if f.Get("grant_type") == "refresh_token" && requestKey != "" {
+			if err = saveRefreshReceipt(tx, f.Get("refresh_token"), requestKey, f.Get("client_id"), resource, principalID, scope, humanTokens{Access: access, Refresh: refresh, Expires: 3600}, time.Now().Add(30*24*time.Hour).UnixMilli()); err != nil {
+				apiError(w, 500, "cannot save token response")
+				return
+			}
 		}
 		if err := tx.Commit(); err != nil {
 			apiError(w, 500, "cannot issue token")

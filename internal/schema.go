@@ -300,6 +300,12 @@ CREATE TABLE IF NOT EXISTS oauth_refresh (
 CREATE TABLE IF NOT EXISTS oauth_access (
     credential_hash TEXT PRIMARY KEY, scope TEXT NOT NULL, resource TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS oauth_refresh_receipts (
+    refresh_hash TEXT PRIMARY KEY, request_hash TEXT NOT NULL, client_id TEXT NOT NULL,
+    resource TEXT NOT NULL, principal_id TEXT NOT NULL, scope TEXT NOT NULL,
+    sealed_response TEXT NOT NULL, next_access_hash TEXT NOT NULL, next_refresh_hash TEXT NOT NULL,
+    access_expires_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS oauth_credentials (
     credential_hash TEXT PRIMARY KEY,
     principal_id TEXT NOT NULL REFERENCES principals(id)
@@ -374,6 +380,9 @@ CREATE TABLE IF NOT EXISTS remote_channel_details (
 );
 CREATE TABLE IF NOT EXISTS human_refresh_leases (
  server_id TEXT PRIMARY KEY,owner TEXT NOT NULL,lease_until INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS human_refresh_attempts (
+ server_id TEXT PRIMARY KEY, refresh_hash TEXT NOT NULL, request_key TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS remote_human_sessions (
  server_id TEXT PRIMARY KEY, local_principal_id TEXT NOT NULL REFERENCES principals(id),

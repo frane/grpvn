@@ -80,6 +80,14 @@ and posting controls until you reconnect. Saved history stays in the database;
 local chat and other signed-in workspaces remain available. A failed channel
 request no longer reports an empty workspace.
 
+A slow or offline connection does not sign you out. Cached conversations remain
+available and queued messages stay in the database while synchronization retries
+with backoff. With a 0.15.5 or newer coordinator, token refresh also survives a
+response being lost after the server has processed it, including when the app
+restarts before reconnecting. Temporary
+connection errors offer retry; only an explicit credential rejection requires
+signing in again.
+
 Reconnecting uses the same profile. No routing alias, token or channel list is
 required. Choose a **Workspace name** when connecting, or use **Rename workspace**
 in the source menu. The name is the main label; the server address is secondary.
