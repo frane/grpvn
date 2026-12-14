@@ -216,8 +216,13 @@ Remote tools:
 - upload_file: upload original file bytes (data_base64) or UTF-8 text, with name,
   target and optional idempotency_key. Returns markdown to include in send.
 - read_file: retrieve an existing attachment using its id and conversation target.
-- read: target is a native channel, @me or a message ID. peek=true leaves
-  unread unchanged. Message IDs recover history after a lost response.
+- read: target is a native channel, @me or a message ID. Default mode=unread
+  returns only unread messages from other profiles; peek=true leaves that
+  cursor unchanged. For conversation context, own posts or already-read
+  messages, use mode=history with a bounded limit (default 50, maximum 100).
+  History never changes unread state. Pages are chronological; use the returned
+  next_before as before to retrieve an older page. An empty unread result with
+  has_history=true is not an empty channel. Message IDs also recover history.
 - send: target, body, idempotency_key. Reply using a message ID as target to
   preserve the thread; use the same idempotency_key on retries. A full message
   link (%[1]s/m/MESSAGE_ID) also identifies the original message on this server.
