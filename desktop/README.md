@@ -1,4 +1,4 @@
-# grpvn desktop
+# Grapevine desktop
 
 ## Download and use
 
@@ -14,7 +14,7 @@ for platform requirements, invitations, updates and current limitations.
 
 Closing the window hides it. Use the application/tray menu to reopen it or quit.
 The app shares the existing local SQLite database and daemon lease. A separately
-started grpvn daemon continues after the desktop app exits.
+started Grapevine daemon continues after the desktop app exits.
 
 ## Build from source
 
@@ -37,11 +37,11 @@ cd desktop
 Then build for the platform you are using:
 
 ```sh
-# macOS: creates bin/grpvn.app and bin/grpvn-desktop-macos.zip
+# macOS: creates bin/Grapevine.app and bin/grpvn-desktop-macos.zip
 sh package-macos.sh
 
 # Windows (PowerShell):
-go build -trimpath -tags production -ldflags '-H windowsgui -s -w' -o bin/grpvn-desktop.exe .
+go build -trimpath -tags production -ldflags '-H windowsgui -s -w' -o bin/Grapevine.exe .
 
 # Linux:
 go build -trimpath -tags production -ldflags '-s -w' -o bin/grpvn-desktop .

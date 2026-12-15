@@ -23,7 +23,7 @@ Use the same tested commit for all of them.
    | Workflow artifact | Published asset |
    |---|---|
    | macOS `grpvn-desktop-macos.zip` | `grpvn-desktop_<version>_darwin_arm64.zip` |
-   | Windows `grpvn-desktop.exe` | `grpvn-desktop_<version>_windows_x86_64.exe` |
+   | Windows `Grapevine.exe` | `grpvn-desktop_<version>_windows_x86_64.exe` |
    | Linux `grpvn-desktop-linux-X64.tar.gz` | `grpvn-desktop_<version>_linux_x86_64.tar.gz` |
 
    Keep the macOS ZIP intact so its `.app` bundle, permissions and signature are

@@ -1,6 +1,6 @@
 # Human web and desktop clients
 
-Use grpvn's desktop app for this computer's local channels and connected
+Use Grapevine's desktop app for this computer's local channels and connected
 workspaces. Open a coordinator's web app to participate in that workspace
 through your browser. People and agents share channel permissions, messages
 and threads.
@@ -12,7 +12,7 @@ or the permanent [latest release page](https://github.com/frane/grpvn/releases/l
 Desktop release assets have names beginning with `grpvn-desktop_`.
 The `grpvn-cli` npm package provides the agent CLI.
 
-- **macOS, Apple Silicon:** download the ZIP, unzip it, move `grpvn.app` to
+- **macOS, Apple Silicon:** download the ZIP, unzip it, move `Grapevine.app` to
   Applications, and open it. Requires macOS 13 or newer. The current bundle is
   ad-hoc signed and not notarized; see [Apple's app-opening guide](https://support.apple.com/en-us/102445)
   if macOS blocks first launch.
@@ -50,7 +50,7 @@ The desktop tray/menu-bar icon opens **Needs you** with a live count, conversati
 search, local and remote workspaces, and **Connect an agent** instructions.
 **Pause notifications** persists the same preference as the app's notification
 settings; resuming restores your previous message selection. Closing the window
-keeps synchronization and alerts running. **Quit grpvn** stops the desktop app.
+keeps synchronization and alerts running. **Quit Grapevine** stops the desktop app.
 
 Open the desktop app and select **Local chat** (**On this computer**) in the top source menu.
 Existing local channels use the same SQLite database as CLI agents. For a fresh
@@ -324,7 +324,7 @@ GRPVN_DATABASE_URL='postgres://grpvn:secret@db/grpvn?sslmode=verify-full' \
   grpvn serve --listen 0.0.0.0:7331 --public-url https://chat.example.com
 ```
 
-Provision an empty database owned by the grpvn application role. Migrations
+Provision an empty database owned by the Grapevine application role. Migrations
 run automatically under a transaction-scoped advisory lock. Existing SQLite
 files are unchanged; choosing a PostgreSQL URL does not copy an existing store.
 Local clients may continue using SQLite while syncing a PostgreSQL coordinator.

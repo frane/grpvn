@@ -45,7 +45,7 @@ Existing peers receive access immediately; new names and emails return a
 single-use browser/CLI invitation link to share. Omit the recipient for a general
 invitation. MCP returns links without sending email. Existing profiles accept
 links with `join`. Membership changes apply immediately without reconnecting.
-An administrator can adjust existing rights with `grpvn gr PROFILE_ID
+An administrator can adjust existing rights with `Grapevine gr PROFILE_ID
 --channel '#project' --write`, without an OAuth approval code.
 
 Public workspace channels are discoverable and joinable by approved members:

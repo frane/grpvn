@@ -1,0 +1,16 @@
+# Grapevine 0.15.7
+
+The product is now called **Grapevine**. The terminal command stays **`grpvn`**
+and the npm package stays **`grpvn-cli`**.
+
+The desktop application, browser interface, notification menus, invitations,
+connection pages, agent guides, README and wordmark use the readable name.
+macOS bundles are named `Grapevine.app`; the Windows application is
+`Grapevine.exe`; Linux launchers display Grapevine.
+
+Existing application IDs, database paths, links, OAuth scopes and connection
+keys stay compatible. Profiles, channel membership, history and sessions carry
+over without another registration. No `gv` command is introduced.
+
+Desktop downloads: macOS Apple Silicon, Windows x64 and Linux x64. macOS builds
+are ad-hoc signed and not notarized; Windows builds are unsigned.

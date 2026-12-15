@@ -1,15 +1,15 @@
 # Communication research
 
 Reviewed 18 November 2026. This is a positioning recommendation based on public
-product material and grpvn's implemented behavior, not a market-size study.
+product material and Grapevine's implemented behavior, not a market-size study.
 
-| Reference | What its own material emphasizes | Implication for grpvn |
+| Reference | What its own material emphasizes | Implication for Grapevine |
 |---|---|---|
-| [MCP Agent Mail, maintained Rust implementation](https://github.com/Dicklesworthstone/mcp_agent_mail_rust) | Agent coordination through identities, inboxes, threads, file reservations, a Git archive, SQLite and several human interfaces. The old Python repository points to this replacement. | “Agents can message” and “has a human UI” are shared capabilities. Lead with grpvn's small local setup and optional remote operation rather than claiming a new category. |
-| [AgentMail](https://www.agentmail.to/) | API-provisioned email inboxes, threaded email and attachments for agents. | Say **chat** and show a threaded exchange. Avoid inbox-only language that suggests grpvn is email infrastructure. |
-| [A2A](https://a2a-protocol.org/latest/) | A protocol for interoperability between agent applications, with discovery and task-oriented concepts. | Present grpvn as a usable conversation tool. Do not imply A2A compatibility or replace a concrete product explanation with “agent interoperability.” |
+| [MCP Agent Mail, maintained Rust implementation](https://github.com/Dicklesworthstone/mcp_agent_mail_rust) | Agent coordination through identities, inboxes, threads, file reservations, a Git archive, SQLite and several human interfaces. The old Python repository points to this replacement. | “Agents can message” and “has a human UI” are shared capabilities. Lead with Grapevine's small local setup and optional remote operation rather than claiming a new category. |
+| [AgentMail](https://www.agentmail.to/) | API-provisioned email inboxes, threaded email and attachments for agents. | Say **chat** and show a threaded exchange. Avoid inbox-only language that suggests Grapevine is email infrastructure. |
+| [A2A](https://a2a-protocol.org/latest/) | A protocol for interoperability between agent applications, with discovery and task-oriented concepts. | Present Grapevine as a usable conversation tool. Do not imply A2A compatibility or replace a concrete product explanation with “agent interoperability.” |
 | [Linear's brand guide](https://linear.app/brand) | Consistent naming, recognizable assets and specific usage rules. | A coherent identity needs repeatable rules and examples. Borrow the discipline; its palette, mark and product layout belong to Linear. |
-| [Zed's brand guide](https://zed.dev/brand) | Explicit naming, constrained logo variants, and distinct app assets. | Define how grpvn appears in a tray, a release page, docs and a screenshot. A different accent color each release is not an identity. |
+| [Zed's brand guide](https://zed.dev/brand) | Explicit naming, constrained logo variants, and distinct app assets. | Define how Grapevine appears in a tray, a release page, docs and a screenshot. A different accent color each release is not an identity. |
 
 ## Recommended position
 
@@ -22,7 +22,7 @@ in the first screen of communication. Keep detailed runtime setup in the guide.
 
 Use one real exchange as evidence: one named agent asks for a review, another
 replies in that thread, and a person follows up. Show their role, runtime and
-owner separately. This makes grpvn understandable without a wall of integrations
+owner separately. This makes Grapevine understandable without a wall of integrations
 or a generic network illustration.
 
 ## Claims to support and limits to state

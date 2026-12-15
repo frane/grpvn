@@ -186,7 +186,7 @@ func mountWeb(mux *http.ServeMux, db *sql.DB, access *channelAccess, base string
 				origin = "http://" + r.Host
 			}
 			if r.Header.Get("Origin") != origin {
-				apiError(w, 403, "Open grpvn in its own window to continue")
+				apiError(w, 403, "Open Grapevine in its own window to continue")
 				return
 			}
 		}
@@ -398,7 +398,7 @@ func (s *webServer) bootstrap(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback()
 	var id string
 	if tx.QueryRow("DELETE FROM web_tickets WHERE secret_hash=? AND expires_at>? RETURNING principal_id", credentialHash(a.Ticket), time.Now().UnixMilli()).Scan(&id) != nil {
-		apiError(w, 401, "This local sign-in expired. Reopen the grpvn app.")
+		apiError(w, 401, "This local sign-in expired. Reopen the Grapevine app.")
 		return
 	}
 	if tx.Commit() != nil || s.session(w, id) != nil {

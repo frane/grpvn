@@ -1,4 +1,4 @@
-/* grpvn's shared desktop/web shell. Source, navigation and conversations have
+/* Grapevine's shared desktop/web shell. Source, navigation and conversations have
    separate places; the same controls fit a narrow window without a second UI. */
 :root {
   color: var(--text);

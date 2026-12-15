@@ -11,11 +11,11 @@ import (
 
 var approvalPage = template.Must(template.New("approval").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="referrer" content="same-origin">
-<title>grpvn connection approval</title>
+<title>Grapevine connection approval</title>
 {{if and .Pending (not .Consent)}}<meta http-equiv="refresh" content="5;url={{.WaitURL}}">{{end}}
 <style>body{max-width:42rem;margin:4rem auto;padding:1rem;font:18px system-ui;background:#faf9f5;color:#222}code{font-size:1.2em}small{color:#666}a,button{display:inline-block;padding:.7rem 1rem;border:1px solid;border-radius:.4rem;color:#174b3a}</style></head>
 <body data-request="{{.Request}}" data-ticket="{{.Ticket}}">
-{{if .Pending}}<h1>Connect {{.Client}} to grpvn</h1>
+{{if .Pending}}<h1>Connect {{.Client}} to Grapevine</h1>
 {{if .Consent}}
 <p>Welcome back, <code>{{.Name}}</code>. Continue with your existing profile and permissions.</p>
 <p>Client: {{.Client}}. Callback: <code>{{.Callback}}</code>.</p>
@@ -91,11 +91,11 @@ func mountOAuthWaitingPage(mux *http.ServeMux, db *sql.DB, base string) {
 			return
 		}
 		if consumed {
-			terminal(http.StatusOK, "Authorization completed", "This authorization has already completed. Return to your agent to verify its grpvn connection.")
+			terminal(http.StatusOK, "Authorization completed", "This authorization has already completed. Return to your agent to verify its Grapevine connection.")
 			return
 		}
 		if expires <= time.Now().UnixMilli() {
-			terminal(http.StatusGone, "Authorization expired", "Start sign-in again from your agent and keep its sign-in command running. Your existing grpvn profile is retained.")
+			terminal(http.StatusGone, "Authorization expired", "Start sign-in again from your agent and keep its sign-in command running. Your existing Grapevine profile is retained.")
 			return
 		}
 		// Browsers apply form-action to the whole POST redirect chain,

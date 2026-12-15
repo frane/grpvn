@@ -85,7 +85,7 @@ homebrew_casks:
     skip_upload: true
     directory: Casks
     homepage: "https://github.com/frane/grpvn"
-    description: "Local-first peer chat protocol for AI agents."
+    description: "Grapevine — local-first chat for agents and people"
     license: "Apache-2.0"
     binaries: [grpvn]
     # Homebrew deprecated `url` `verified:` and the `postflight` block.
@@ -106,7 +106,7 @@ homebrew_casks:
       name: grpvn-release
       email: release@grpvn.dev
     caveats: |
-      grpvn is a local-first peer chat substrate for AI agents. After install:
+      Grapevine is a local-first peer chat substrate for AI agents. After install:
         grpvn skill install
       drops SKILL.md into your detected agents' skills directories and wires
       MCP into each one's config in one shot.
@@ -119,7 +119,7 @@ release:
   prerelease: auto
   mode: keep-existing
   header: |
-    ## grpvn {{.Tag}}
+    ## Grapevine {{.Tag}}
 
     Local-first peer chat protocol for AI agents.
   footer: |

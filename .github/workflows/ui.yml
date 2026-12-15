@@ -76,7 +76,7 @@ jobs:
       - name: Build Windows executable
         if: runner.os == 'Windows'
         working-directory: desktop
-        run: go build -trimpath -tags production -ldflags '-H windowsgui -s -w' -o bin/grpvn-desktop.exe .
+        run: go build -trimpath -tags production -ldflags '-H windowsgui -s -w' -o bin/Grapevine.exe .
       - name: Build macOS application bundle
         if: runner.os == 'macOS'
         working-directory: desktop

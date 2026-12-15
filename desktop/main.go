@@ -70,8 +70,8 @@ func main() {
 			return
 		}
 		_ = app.Browser.OpenURL(command.URL)
-	}, Name: "grpvn", Description: "grpvn chat", Icon: appIcon, Services: []application.Service{application.NewService(notifier)}, Linux: application.LinuxOptions{ApplicationID: "com.offbyte.grpvn", DisableQuitOnLastWindowClosed: true}, OnShutdown: func() { server.Close() }})
-	window = app.Window.NewWithOptions(application.WebviewWindowOptions{Title: "grpvn", Width: 1240, Height: 820, MinWidth: 760, MinHeight: 520, URL: server.URL, Linux: application.LinuxWindow{Icon: appIcon}})
+	}, Name: "Grapevine", Description: "Grapevine chat", Icon: appIcon, Services: []application.Service{application.NewService(notifier)}, Linux: application.LinuxOptions{ApplicationID: "com.offbyte.grpvn", DisableQuitOnLastWindowClosed: true}, OnShutdown: func() { server.Close() }})
+	window = app.Window.NewWithOptions(application.WebviewWindowOptions{Title: "Grapevine", Width: 1240, Height: 820, MinWidth: 760, MinHeight: 520, URL: server.URL, Linux: application.LinuxWindow{Icon: appIcon}})
 	notifier.onOpen(func(target, root, action, workspace string) {
 		window.Show()
 		window.Focus()
@@ -99,7 +99,7 @@ func main() {
 	file.AddSeparator()
 	file.Add("Close window").SetAccelerator("CmdOrCtrl+W").OnClick(func(*application.Context) { window.Hide() })
 	if runtime.GOOS != "darwin" {
-		file.Add("Quit grpvn").SetAccelerator("Ctrl+Q").OnClick(func(*application.Context) { app.Quit() })
+		file.Add("Quit Grapevine").SetAccelerator("Ctrl+Q").OnClick(func(*application.Context) { app.Quit() })
 	}
 	menu.AddRole(application.EditMenu)
 	view := menu.AddSubmenu("View")
@@ -113,7 +113,7 @@ func main() {
 	view.Add("Notification settings…").OnClick(menuAction("notifications"))
 	menu.AddRole(application.WindowMenu)
 	help := menu.AddSubmenu("Help")
-	help.Add("grpvn documentation").OnClick(func(*application.Context) {
+	help.Add("Grapevine documentation").OnClick(func(*application.Context) {
 		_ = app.Browser.OpenURL("https://github.com/frane/grpvn#documentation")
 	})
 	app.Menu.SetApplicationMenu(menu)

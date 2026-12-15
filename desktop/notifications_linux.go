@@ -103,7 +103,7 @@ func (n *linuxNotifications) SendNotification(options notifications.Notification
 		hints["suppress-sound"] = dbus.MakeVariant(options.Sound.Silent)
 	}
 	var id uint32
-	err := n.conn.Object(notificationInterface, notificationPath).CallWithContext(n.ctx, notificationInterface+".Notify", 0, "grpvn", replaces, "com.offbyte.grpvn", options.Title, options.Body, []string{"default", "Open chat"}, hints, int32(-1)).Store(&id)
+	err := n.conn.Object(notificationInterface, notificationPath).CallWithContext(n.ctx, notificationInterface+".Notify", 0, "Grapevine", replaces, "com.offbyte.grpvn", options.Title, options.Body, []string{"default", "Open chat"}, hints, int32(-1)).Store(&id)
 	if err != nil {
 		return err
 	}

@@ -34,7 +34,7 @@ type desktopTray struct {
 
 func newDesktopTray(action func(trayAction), open, quit func()) *desktopTray {
 	t := &desktopTray{menu: application.NewMenu(), action: action}
-	t.menu.Add("Open grpvn").OnClick(func(*application.Context) { open() })
+	t.menu.Add("Open Grapevine").OnClick(func(*application.Context) { open() })
 	t.attention = t.menu.Add("Needs you").OnClick(func(*application.Context) { action(trayAction{Action: "attention"}) })
 	t.search = t.menu.Add("Find conversation…").OnClick(func(*application.Context) { action(trayAction{Action: "search"}) })
 	t.workspaces = t.menu.AddSubmenu("Workspaces")
@@ -43,7 +43,7 @@ func newDesktopTray(action func(trayAction), open, quit func()) *desktopTray {
 	t.pause = t.menu.AddCheckbox("Pause notifications", false)
 	t.settings = t.menu.Add("Notification settings…").OnClick(func(*application.Context) { action(trayAction{Action: "notifications"}) })
 	t.menu.AddSeparator()
-	t.menu.Add("Quit grpvn").OnClick(func(*application.Context) { quit() })
+	t.menu.Add("Quit Grapevine").OnClick(func(*application.Context) { quit() })
 	t.apply(trayState{})
 	return t
 }
@@ -119,7 +119,7 @@ func (t *desktopTray) apply(state trayState) {
 }
 
 func (t *desktopTray) tooltip() string {
-	label := "grpvn"
+	label := "Grapevine"
 	if t.state.Count > 0 {
 		label += fmt.Sprintf(" — %d need your attention", t.state.Count)
 	}

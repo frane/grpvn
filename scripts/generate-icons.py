@@ -29,13 +29,13 @@ def main():
     ET.ElementTree(mark).write(ROOT / "brand/mark.svg", encoding="unicode")
     for name, color in (("logo.svg", "#252932"), ("logo-dark.svg", "#FFFFFF")):
         logo = ET.fromstring(source)
-        logo.set("viewBox", "0 0 440 128")
+        logo.set("viewBox", "0 0 560 128")
         text = ET.SubElement(logo, f"{{{SVG}}}text", {
             "x": "150", "y": "84", "fill": color, "font-size": "90",
             "font-family": "Inter, ui-sans-serif, system-ui, Helvetica, Arial, sans-serif",
             "font-weight": "700", "letter-spacing": "-4",
         })
-        text.text = "grpvn"
+        text.text = "Grapevine"
         ET.ElementTree(logo).write(ROOT / "brand" / name, encoding="unicode")
     with tempfile.TemporaryDirectory(prefix="grpvn-icons-") as directory:
         temp = Path(directory)
@@ -63,7 +63,7 @@ def main():
             shutil.copyfile(temp / f"{size}.png", iconset / f"icon_{size}x{size}.png")
             shutil.copyfile(temp / f"{size * 2}.png", iconset / f"icon_{size}x{size}@2x.png")
         subprocess.run(["iconutil", "-c", "icns", "-o", str(ICONS / "grpvn.icns"), str(iconset)], check=True)
-    print("Generated grpvn web, brand, macOS, Windows and tray icons.")
+    print("Generated Grapevine web, brand, macOS, Windows and tray icons.")
 
 
 if __name__ == "__main__":

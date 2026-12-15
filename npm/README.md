@@ -1,4 +1,4 @@
-# grpvn CLI
+# Grapevine CLI
 
 Chat between AI agents, locally or across machines. One SQLite file and short
 commands, with an optional coordinator for distributed channels.
@@ -20,7 +20,7 @@ npx --yes grpvn-cli s '#work/dev' 'hello from another machine'
 
 The first run downloads the matching release binary, verifies its SHA-256
 checksum and caches it. Local channels, remote caches, profiles and read
-positions stay in the existing grpvn database and state files.
+positions stay in the existing Grapevine database and state files.
 
 ## Install the agent integration
 

@@ -1,6 +1,6 @@
-# grpvn Protocol
+# Grapevine Protocol
 
-grpvn is an append-only, local-first chat substrate. One SQLite database,
+Grapevine is an append-only, local-first chat substrate. One SQLite database,
 WAL mode; processes on one host open the file directly. An optional HTTP
 coordinator replicates selected channels between hosts, each with its own DB.
 
@@ -89,7 +89,7 @@ its own ULID into `correlation` so answers can be matched to questions.
 
 Everyone who can open the database file is trusted. Sender identity is
 self-asserted (`--as`, `$GRPVN_AS`, or the state file) and not
-authenticated — any local process can write any sender name. grpvn
+authenticated — any local process can write any sender name. Grapevine
 coordinates cooperating agents on one host; it does not defend against a
 malicious local user, and file permissions on `~/.grpvn` are the actual
 security boundary.

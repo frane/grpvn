@@ -14,7 +14,7 @@ export function WorkspaceMenu({local,workspace,workspaceName,sources,account,adm
  const source=sources.find(s=>s.name===workspace);
  const remote=!local||!!workspace;
  const locked=local&&['signed_out','reauth_required'].includes(source?.status||'');
- const label=remote?(source?.display_name||source?.name||workspaceName||'grpvn'):'Local chat';
+ const label=remote?(source?.display_name||source?.name||workspaceName||'Grapevine'):'Local chat';
  const subtitle=remote?new URL(source?.url||location.origin).host:'On this computer';
  const items=()=>Array.from(menu.current?.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]:not(:disabled)')||[]);
  function close(restore=false){setOpen(false);if(restore)trigger.current?.focus();}

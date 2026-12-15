@@ -74,7 +74,7 @@ export async function sendChatNotification(options:ChatNotification){
  notification.onclick=()=>{window.focus();window.dispatchEvent(new CustomEvent('grpvn:open-notification',{detail:notification.data}));notification.close();};
 }
 export function setUnreadBadge(count:number){
- document.title=(count>0?'('+count+') ':'')+'grpvn';
+ document.title=(count>0?'('+count+') ':'')+'Grapevine';
  const host=window as NativeWindow;const message=JSON.stringify({Type:'notificationBadge',Count:count});
  if(host._wails?.invoke)host._wails.invoke(message);
  else if(host.chrome?.webview)host.chrome.webview.postMessage(message);

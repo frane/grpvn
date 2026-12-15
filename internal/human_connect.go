@@ -123,7 +123,7 @@ func (s *webServer) startWorkspace(w http.ResponseWriter, r *http.Request, p *Pr
 		return
 	}
 	if info.Protocol != syncProtocol || !validMessageID(info.ServerID) {
-		apiError(w, 400, "This address is not a grpvn workspace")
+		apiError(w, 400, "This address is not a Grapevine workspace")
 		return
 	}
 	alias, err := chooseWorkspaceAlias(s.db, base, info.ServerID, strings.TrimSpace(a.Name))
@@ -161,7 +161,7 @@ func (s *webServer) startWorkspace(w http.ResponseWriter, r *http.Request, p *Pr
 	var client struct {
 		ID string `json:"client_id"`
 	}
-	if err = connectHTTP(ctx, "POST", base+"/oauth/register", map[string]any{"client_name": "grpvn Desktop", "redirect_uris": []string{callback}, "token_endpoint_auth_method": "none"}, &client); err != nil {
+	if err = connectHTTP(ctx, "POST", base+"/oauth/register", map[string]any{"client_name": "Grapevine Desktop", "redirect_uris": []string{callback}, "token_endpoint_auth_method": "none"}, &client); err != nil {
 		apiError(w, 400, err.Error())
 		return
 	}
@@ -284,12 +284,12 @@ func (s *webServer) workspaceCallback(w http.ResponseWriter, r *http.Request) {
 	var expires int64
 	err := s.db.QueryRow("SELECT base_url,server_id,alias,client_id,callback,verifier,local_principal_id,status,expires_at FROM workspace_signins WHERE state_hash=?", state).Scan(&base, &server, &alias, &client, &callback, &verifier, &owner, &status, &expires)
 	if err != nil || status != "waiting" || expires <= time.Now().UnixMilli() || r.URL.Query().Get("iss") != base {
-		http.Error(w, "This sign-in expired. Return to grpvn and try again.", 400)
+		http.Error(w, "This sign-in expired. Return to Grapevine and try again.", 400)
 		return
 	}
 	if r.URL.Query().Get("error") != "" {
 		s.db.Exec("UPDATE workspace_signins SET status='failed',detail='Sign-in was cancelled' WHERE state_hash=?", state)
-		http.Error(w, "Sign-in cancelled. Return to grpvn.", 400)
+		http.Error(w, "Sign-in cancelled. Return to Grapevine.", 400)
 		return
 	}
 	claim, err := s.db.Exec("UPDATE workspace_signins SET status='connecting' WHERE state_hash=? AND status='waiting'", state)
@@ -306,7 +306,7 @@ func (s *webServer) workspaceCallback(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	fail := func(err error) {
 		s.db.Exec("UPDATE workspace_signins SET status='failed',detail=? WHERE state_hash=?", err.Error(), state)
-		http.Error(w, "Could not connect. Return to grpvn to try again.", 400)
+		http.Error(w, "Could not connect. Return to Grapevine to try again.", 400)
 	}
 	var tokens humanTokens
 	if err = connectHTTP(ctx, "POST", base+"/oauth/token", url.Values{"grant_type": {"authorization_code"}, "client_id": {client}, "redirect_uri": {callback}, "code_verifier": {verifier}, "code": {r.URL.Query().Get("code")}, "resource": {base + "/mcp"}}, &tokens); err != nil {
@@ -376,7 +376,7 @@ func (s *webServer) workspaceCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	fmt.Fprint(w, `<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>Connected to grpvn</title></head><body style="font:16px system-ui;max-width:32rem;margin:15vh auto;padding:24px"><h1>Connected</h1><p>Return to the grpvn app. You can close this tab.</p></body></html>`)
+	fmt.Fprint(w, `<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>Connected to Grapevine</title></head><body style="font:16px system-ui;max-width:32rem;margin:15vh auto;padding:24px"><h1>Connected</h1><p>Return to the Grapevine app. You can close this tab.</p></body></html>`)
 }
 func (s *webServer) workspaceStatus(w http.ResponseWriter, r *http.Request, p *Principal) {
 	var status, detail, alias string

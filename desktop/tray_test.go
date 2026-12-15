@@ -34,7 +34,7 @@ func TestTrayFollowsSessionAttentionAndWorkspace(t *testing.T) {
 		t.Fatal("read/resume/switch did not update menu")
 	}
 	tray.update(desktopCommand{})
-	if tray.attention.Enabled() || tray.workspaces.ItemAt(0).Enabled() || tray.tooltip() != "grpvn" {
+	if tray.attention.Enabled() || tray.workspaces.ItemAt(0).Enabled() || tray.tooltip() != "Grapevine" {
 		t.Fatal("sign-out retained profile state")
 	}
 }

@@ -51,7 +51,7 @@ var serveCmd = &cobra.Command{
 			}
 			return
 		}
-		err := internal.ServeMCP("grpvn", version, bootstrap, internal.MCPOptions{ClaudeChannel: serveClaudeChannel, RuntimeSession: serveSession, ActivationMode: serveActivationMode})
+		err := internal.ServeMCP("Grapevine", version, bootstrap, internal.MCPOptions{ClaudeChannel: serveClaudeChannel, RuntimeSession: serveSession, ActivationMode: serveActivationMode})
 		// EOF / cancellation is the host closing the pipe on shutdown.
 		if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, context.Canceled) {
 			fmt.Fprintln(os.Stderr, "error:", err)

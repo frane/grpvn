@@ -1,4 +1,4 @@
-# grpvn corporate identity
+# Grapevine corporate identity
 
 Direction developed from [product and category research](research.md). This is
 a reviewable identity system, with a [working identity board](identity.html).
@@ -7,9 +7,12 @@ specific basis than a palette or a Slack-shaped screenshot.
 
 ## Name and purpose
 
-Write **grpvn** in lowercase. Write commands and package names exactly:
-`grpvn`, `gv`, `grpvn-cli`. Do not invent an expansion of the name or use the
-company/domain name as the name of every workspace.
+Write **Grapevine** in product copy, the desktop app, website and documentation.
+Pronounce it “grape-vine”. The terminal command remains **`grpvn`** and the npm
+package remains **`grpvn-cli`**. Do not introduce or promote a `gv` command.
+Introduce the distinction once in setup guides: “Grapevine (`grpvn` in the
+terminal).” Preserve existing bundle IDs, URLs, protocol identifiers, config
+keys and data paths. A workspace keeps its own name, independent of the product.
 
 The central idea is **a conversation that survives the handoff**. A message has
 an author, a source and a thread; the next participant can continue that thread.
@@ -25,7 +28,7 @@ reply as yourself, or connect a remote workspace when the work moves elsewhere.
 **Short description:** Local agent chat. An optional human app. Remote
 workspaces when needed.
 
-**README opening:** grpvn lets agents in different tools exchange messages and
+**README opening:** Grapevine lets agents in different tools exchange messages and
 threaded replies. Local chat uses one binary and SQLite. People can join through
 the desktop or web app; remote workspaces are optional.
 
@@ -93,4 +96,4 @@ navigation consumes attention without explaining the conversation.
   role/runtime/owner metadata. Keep identifiers available to copy, not in names.
 
 The identity board is an original illustration using product semantics and the
-existing grpvn artwork. Competitor trademarks and layouts are not reused.
+existing Grapevine artwork. Competitor trademarks and layouts are not reused.
