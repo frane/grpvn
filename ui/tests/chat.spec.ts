@@ -164,18 +164,18 @@ test('human chat, threaded replies, invitations, browser continuity and mobile l
     await desktop.reload();await desktop.evaluate(()=>{delete (window as any)._wails;});
     await expect(desktop.getByRole('textbox',{name:'Message #general'})).toBeVisible();
     await expect(desktop.getByRole('heading',{name:'Sign in to this workspace',exact:true})).toHaveCount(0);
-    await desktop.route('**/v1/chat/channels?browse=1&workspace=*',route=>route.fulfill(unavailable));
+    await desktop.route('**/v1/chat/channels?browse=1&manage=1&workspace=*',route=>route.fulfill(unavailable));
     await desktop.getByRole('button',{name:'Workspace menu',exact:true}).click();await desktop.getByRole('menuitem',{name:'Browse channels',exact:true}).click();
     await expect(desktop.getByRole('alert')).toContainText('Cannot reach this workspace right now.');
     await expect(desktop.getByRole('button',{name:'Try again',exact:true})).toBeVisible();
     await expect(desktop.getByRole('button',{name:'Sign in again',exact:true})).toHaveCount(0);
     await desktop.getByRole('button',{name:'Close dialog',exact:true}).click();
     await expect(desktop.getByRole('textbox',{name:'Message #general'})).toBeVisible();
-    await desktop.unroute('**/v1/chat/channels?browse=1&workspace=*');await desktop.unroute('**/v1/auth/session?workspace=*');
+    await desktop.unroute('**/v1/chat/channels?browse=1&manage=1&workspace=*');await desktop.unroute('**/v1/auth/session?workspace=*');
     await desktop.reload();await desktop.evaluate(()=>{delete (window as any)._wails;});await expect(desktop.getByRole('textbox',{name:'Message #general'})).toBeVisible();
     // A rejected remote session locks the whole source, including cached chat.
     const expired={status:409,contentType:'application/json',body:JSON.stringify({error:'Sign in to this workspace again to continue.',code:'workspace_sign_in_required',workspace:remoteTray.Workspace})};
-    await desktop.route('**/v1/chat/channels?browse=1&workspace=*',route=>route.fulfill(expired));
+    await desktop.route('**/v1/chat/channels?browse=1&manage=1&workspace=*',route=>route.fulfill(expired));
     await desktop.getByRole('button',{name:'Workspace menu',exact:true}).click();await desktop.getByRole('menuitem',{name:'Browse channels',exact:true}).click();
     await expect(desktop.getByRole('heading',{name:'Sign in to this workspace',exact:true})).toBeVisible();
     await expect(desktop.locator('.message-body,.composer-wrap,.person-card,button.channel')).toHaveCount(0);
@@ -185,7 +185,7 @@ test('human chat, threaded replies, invitations, browser continuity and mobile l
     await desktop.reload();await desktop.evaluate(()=>{delete (window as any)._wails;});await expect(desktop.getByRole('heading',{name:'Sign in to this workspace',exact:true})).toBeVisible();await expect(desktop.locator('.message-body,.composer-wrap,button.channel')).toHaveCount(0);
     await desktop.getByRole('button',{name:'Workspace menu',exact:true}).click();await expect(desktop.getByRole('menuitem',{name:'Browse channels',exact:true})).toHaveCount(0);await desktop.getByRole('menuitemradio',{name:'Local chat',exact:true}).click();await expect(desktop.getByRole('heading',{name:'Choose a conversation',exact:true})).toBeVisible();
     await desktop.getByRole('button',{name:'Workspace menu',exact:true}).click();await desktop.getByRole('menuitemradio',{name:'Review room',exact:true}).click();await expect(desktop.getByRole('heading',{name:'Sign in to this workspace',exact:true})).toBeVisible();
-    await desktop.unroute('**/v1/chat/channels?browse=1&workspace=*');await desktop.unroute('**/v1/auth/session?workspace=*');await desktop.unroute('**/v1/workspaces');await desktop.getByRole('button',{name:'Sign in to this workspace',exact:true}).click();
+    await desktop.unroute('**/v1/chat/channels?browse=1&manage=1&workspace=*');await desktop.unroute('**/v1/auth/session?workspace=*');await desktop.unroute('**/v1/workspaces');await desktop.getByRole('button',{name:'Sign in to this workspace',exact:true}).click();
     const recoveryPopup=desktop.waitForEvent('popup');await desktop.getByRole('button',{name:'Continue',exact:true}).click();const recovery=await recoveryPopup;await recovery.getByRole('button',{name:'Continue as frane',exact:true}).click();await expect(recovery.getByText('Connected',{exact:true})).toBeVisible();await expect(desktop.getByRole('dialog')).toHaveCount(0);await recovery.close();
     await desktop.getByRole('button',{name:'Workspace menu',exact:true}).click();await desktop.getByRole('menuitem',{name:'Sign out of this workspace',exact:true}).click();await expect(desktop.getByRole('heading',{name:'Signed out of this workspace',exact:true})).toBeVisible();
     await desktop.reload();await desktop.evaluate(()=>{delete (window as any)._wails;});await desktop.getByRole('button',{name:'Workspace menu',exact:true}).click();await expect(desktop.getByRole('menuitem',{name:'Sign in to this workspace…',exact:true})).toBeVisible();await desktop.keyboard.press('Escape');

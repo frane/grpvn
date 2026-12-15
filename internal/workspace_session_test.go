@@ -27,6 +27,9 @@ func savedDesktopSession(t *testing.T, endpoint string) (*sql.DB, *Principal, Re
 		{"INSERT INTO remotes(name,url,server_id,token) VALUES('work',?,?,'old-access')", []any{endpoint, server}},
 		{"INSERT INTO local_credentials(server_id,agent_name,credential,principal_id,status) VALUES(?,'','old-access','remote-person','active')", []any{server}},
 		{"INSERT INTO remote_human_sessions(server_id,local_principal_id,principal_id,name,client_id,refresh_token,expires_at) VALUES(?,?,'remote-person','person','desktop','old-refresh',0)", []any{server, person.ID}},
+		// Offline access retains previously confirmed remote membership; local
+		// administrator rights are not a substitute for that saved permission.
+		{"INSERT INTO remote_channel_details(remote_name,channel,can_read,can_write,is_open,can_manage) VALUES('work','#private',1,1,0,0)", nil},
 	} {
 		if _, err := db.Exec(item.q, item.a...); err != nil {
 			t.Fatal(err)
