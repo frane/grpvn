@@ -54,6 +54,9 @@ func setChannelJoined(db dbtx, id, channel string, joined bool) error {
 	return err
 }
 func canManageChannel(db dbtx, access *channelAccess, p *Principal, channel string) bool {
+	if humanChannelAdministrator(db, access, p, channel) {
+		return true
+	}
 	if !access.local && !principalPermission(db, p, channel, false) && !access.publicReadable(db, p, channel) && !access.isOpenWith(db, channel) {
 		return false
 	}
@@ -62,6 +65,22 @@ func canManageChannel(db dbtx, access *channelAccess, p *Principal, channel stri
 	}
 	var owner string
 	return db.QueryRow("SELECT owner_id FROM workspace_channels WHERE channel=?", channel).Scan(&owner) == nil && (owner == p.ID || (p.ParentID != "" && owner == p.ParentID))
+}
+
+// Human administrators may manage an existing channel without joining or
+// reading its messages. An agent's workspace role never grants this ability.
+func humanChannelAdministrator(db dbtx, access *channelAccess, p *Principal, channel string) bool {
+	if access.local || p == nil || p.Kind != "human" || p.Status != "active" || validateChannel(channel) != nil || !access.isServed(channel) {
+		return false
+	}
+	if p.scopes != nil && (!p.scopes["grpvn.read"] || !p.scopes["grpvn.write"]) {
+		return false
+	}
+	if !principalPermission(db, p, "*", true) {
+		return false
+	}
+	var known bool
+	return db.QueryRow(`SELECT EXISTS(SELECT 1 FROM workspace_channels WHERE channel=?) OR EXISTS(SELECT 1 FROM permissions WHERE channel=?) OR EXISTS(SELECT 1 FROM messages WHERE target=?)`, channel, channel, channel).Scan(&known) == nil && known
 }
 func (s *webServer) workspaceAccount(ctx context.Context, p *Principal, alias string) (Remote, error) {
 	if p == nil {
@@ -190,6 +209,11 @@ func (s *webServer) manage(w http.ResponseWriter, r *http.Request, p *Principal)
 					_, _ = s.db.Exec("DELETE FROM channel_archives WHERE channel=?", target)
 				}
 			}
+		}
+		if r.Method != "GET" && (path == "/v1/chat/channels" || path == "/v1/chat/memberships" || path == "/v1/chat/invitations" || strings.HasPrefix(path, "/v1/members/")) {
+			// Rights changed through this client: refresh its channel metadata now,
+			// rather than showing the old permissions until the next paced sync.
+			_ = discoverHumanChannels(r.Context(), s.db, remote, p.ID)
 		}
 		writeJSON(w, 200, result)
 		return true
@@ -443,7 +467,7 @@ func (s *webServer) manage(w http.ResponseWriter, r *http.Request, p *Principal)
 			}
 			return true
 		}
-		if !s.can(p, channel, false) {
+		if !s.can(p, channel, false) && !humanChannelAdministrator(s.db, s.access, p, channel) {
 			apiError(w, 403, "Channel access denied")
 			return true
 		}
@@ -554,7 +578,7 @@ func (s *webServer) memberList(w http.ResponseWriter, channel string, viewer *Pr
 			if channel != "" && ch != channel {
 				continue
 			}
-			if channel == "" && strings.HasPrefix(ch, "#") && !s.access.local && !s.access.isPublic(ch) && !principalPermission(s.db, viewer, ch, false) {
+			if channel == "" && strings.HasPrefix(ch, "#") && !s.access.local && !s.access.isPublic(ch) && !principalPermission(s.db, viewer, ch, false) && !humanChannelAdministrator(s.db, s.access, viewer, ch) {
 				continue
 			}
 			if g[0] {

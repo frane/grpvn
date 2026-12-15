@@ -1,6 +1,6 @@
 export type Profile = { id: string; name: string; kind: 'human'; admin: boolean };
 export type Session = { authenticated: boolean; profile?: Profile; local: boolean;workspace_name?:string };
-export type Channel = { name: string; label: string; source: string; source_id?:string;account_name?:string; unread: number; write: boolean; open: boolean; joined?:boolean; archived?:boolean;manage?:boolean;muted?:boolean;read_position?:number;read_held?:boolean };
+export type Channel = { name: string; label: string; source: string; source_id?:string;account_name?:string; unread: number; read?:boolean; write: boolean; open: boolean; joined?:boolean; archived?:boolean;manage?:boolean;muted?:boolean;read_position?:number;read_held?:boolean };
 export type Member = Person & {grants:{channel:string;write:boolean}[];admin:boolean;local?:boolean;self?:boolean};
 export type DirectConversation=Channel&{kind:'human'|'agent';peer_id:string};
 export type UploadedFile={id:string;name:string;type:string;size:number;image:boolean;url:string};

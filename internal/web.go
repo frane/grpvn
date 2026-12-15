@@ -136,6 +136,11 @@ func (s *webServer) can(p *Principal, target string, write bool) bool {
 			if err := s.db.QueryRow("SELECT can_read,can_write FROM remote_channel_details WHERE remote_name=? AND channel=?", alias, native).Scan(&read, &post); err == nil {
 				return read && (!write || post) && (principalPermission(s.db, p, target, write) || principalPermission(s.db, p, "*", write))
 			}
+			var human bool
+			_ = s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM remote_human_sessions h JOIN remotes r ON r.server_id=h.server_id WHERE r.name=?)", alias).Scan(&human)
+			if human {
+				return false
+			}
 		}
 	}
 	if strings.HasPrefix(target, "@") && p.Kind == "human" {
@@ -508,6 +513,7 @@ func (s *webServer) handle(w http.ResponseWriter, r *http.Request, p *Principal)
 					apiError(w, 500, err.Error())
 					return
 				}
+				_ = discoverHumanChannels(r.Context(), s.db, remote, p.ID)
 				writeJSON(w, 201, result)
 				return
 			}
@@ -746,11 +752,16 @@ func (s *webServer) channels(w http.ResponseWriter, r *http.Request, p *Principa
 	}
 	out := []map[string]any{}
 	for _, n := range names {
-		if !s.can(p, n, false) {
+		readable := s.can(p, n, false)
+		managementOnly := !readable && humanChannelAdministrator(s.db, s.access, p, n)
+		if !readable && !(managementOnly && r.URL.Query().Get("browse") == "1" && r.URL.Query().Get("manage") == "1") {
 			continue
 		}
 		archived := channelArchived(s.db, n)
 		joined := channelJoined(s.db, p.ID, n)
+		if managementOnly {
+			joined = false
+		}
 		if !s.local && s.access.isPublic(n) && !principalPermission(s.db, p, n, false) {
 			joined = false
 		}
@@ -792,8 +803,10 @@ func (s *webServer) channels(w http.ResponseWriter, r *http.Request, p *Principa
 		if account != "" {
 			self = account
 		}
-		_ = s.db.QueryRow("SELECT COUNT(*),COALESCE(MAX(seq),0) FROM messages m WHERE target=? AND seq>? AND (sender<>? OR ?=1) AND NOT EXISTS(SELECT 1 FROM human_threads t WHERE t.principal_id=? AND t.root_id=m.chain_root AND m.parent_id IS NOT NULL AND t.position>=m.seq)", n, position, self, held, p.ID).Scan(&unread, &latest)
-		out = append(out, map[string]any{"muted": settings.Muted, "read_position": position, "read_held": held, "name": n, "label": native, "source": source, "source_id": sourceID, "account_name": account, "unread": unread, "latest": latest, "write": s.can(p, n, true), "open": open, "joined": joined, "archived": archived, "manage": manage})
+		if readable {
+			_ = s.db.QueryRow("SELECT COUNT(*),COALESCE(MAX(seq),0) FROM messages m WHERE target=? AND seq>? AND (sender<>? OR ?=1) AND NOT EXISTS(SELECT 1 FROM human_threads t WHERE t.principal_id=? AND t.root_id=m.chain_root AND m.parent_id IS NOT NULL AND t.position>=m.seq)", n, position, self, held, p.ID).Scan(&unread, &latest)
+		}
+		out = append(out, map[string]any{"read": readable, "muted": settings.Muted, "read_position": position, "read_held": held, "name": n, "label": native, "source": source, "source_id": sourceID, "account_name": account, "unread": unread, "latest": latest, "write": s.can(p, n, true), "open": open, "joined": joined, "archived": archived, "manage": manage})
 	}
 	writeJSON(w, 200, map[string]any{"channels": out})
 }

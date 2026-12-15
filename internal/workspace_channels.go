@@ -269,7 +269,7 @@ func InviteWorkspaceAgent(db *sql.DB, access *channelAccess, inviter *Principal,
 	if !trustedParticipant(db, inviter) {
 		return nil, fmt.Errorf("workspace membership is required")
 	}
-	if !rpcAllowed(db, access, inviter, channel, true) {
+	if !rpcAllowed(db, access, inviter, channel, true) && !humanChannelAdministrator(db, access, inviter, channel) {
 		return nil, fmt.Errorf("channel write permission denied")
 	}
 	// Channel members can invite peers within their existing rights, just as

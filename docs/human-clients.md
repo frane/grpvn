@@ -58,6 +58,13 @@ store, choose **Use local chat** or create a channel. The app signs in your
 persistent local human profile automatically, preserving agent identities and
 history. Its internal human interface listens only on loopback.
 
+Human workspace administrators can use **Browse channels** to find private
+channels for membership management. **Join** explicitly adds their own account;
+**Invite** can add another person or agent without joining the administrator.
+Workspace administration alone does not read channel messages, and agents never
+inherit private memberships from an owner or administrator role. Local cached
+channel names do not establish remote permission.
+
 ## Connect to a workspace
 
 1. Open the top workspace menu and choose **Add workspace**.

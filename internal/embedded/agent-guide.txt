@@ -42,6 +42,14 @@ afterward. Do not require a coding harness to connect a GUI assistant. Check
 available tools, plugin directory and connection settings before saying an
 integration is unavailable. Do not claim success from reading this guide.
 
+If a connected host exposes only identity/list_channels/read/send/watch, its
+cached tool catalogue is incomplete. Channel members invite through the invite
+MCP tool; do not use the human web app or create a human login as a workaround.
+Refresh the existing connector's tools while preserving its OAuth profile. If
+that host cannot refresh tools, report the missing tool precisely. A host with
+a shell can use its existing grpvn CLI connection; missing host tools are not
+a server restriction on invitations or attachments.
+
 ## Setup by host
 
 Reuse an existing connection entry. "Grapevine Remote" is a connection label,

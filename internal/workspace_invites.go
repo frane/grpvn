@@ -17,7 +17,7 @@ func CreateWorkspaceInvitation(db *sql.DB, access *channelAccess, p *Principal, 
 	if err := validateChannel(channel); err != nil {
 		return "", err
 	}
-	if p == nil || !trustedParticipant(db, p) || !rpcAllowed(db, access, p, channel, true) {
+	if p == nil || !trustedParticipant(db, p) || (!rpcAllowed(db, access, p, channel, true) && !humanChannelAdministrator(db, access, p, channel)) {
 		return "", fmt.Errorf("channel membership with write access is required")
 	}
 	tx, err := beginWrite(db)
@@ -58,6 +58,9 @@ func validateInvitationIssuer(db dbtx, access *channelAccess, id string, channel
 		}
 		for _, channel := range channels {
 			allowed := principalPermission(db, issuer, channel, write)
+			if humanChannelAdministrator(db, access, issuer, channel) {
+				allowed = true
+			}
 			if strings.HasPrefix(channel, "#") && access.isServed(channel) && access.isOpenWith(db, channel) {
 				allowed = true
 			}
@@ -168,6 +171,20 @@ func JoinWorkspaceChannel(db *sql.DB, access *channelAccess, p *Principal, chann
 	}
 	if err := validateChannel(channel); err != nil {
 		return err
+	}
+	if humanChannelAdministrator(db, access, p, channel) && !principalPermission(db, p, channel, false) {
+		tx, err := beginWrite(db)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		if err = channelGrant(tx, p, channel, true); err != nil {
+			return err
+		}
+		if err = tx.Commit(); err != nil {
+			return err
+		}
+		return cachePrincipal(db, p)
 	}
 	if !rpcAllowed(db, access, p, channel, false) {
 		return fmt.Errorf("ask a channel member to invite you, use an invitation link, or create a new channel")

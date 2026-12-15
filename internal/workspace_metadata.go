@@ -26,6 +26,7 @@ func discoverHumanChannels(ctx context.Context, db *sql.DB, remote Remote, owner
 	var result struct {
 		Channels []struct {
 			Name     string `json:"name"`
+			Read     *bool  `json:"read"`
 			Write    bool   `json:"write"`
 			Muted    *bool  `json:"muted"`
 			Open     bool   `json:"open"`
@@ -34,7 +35,7 @@ func discoverHumanChannels(ctx context.Context, db *sql.DB, remote Remote, owner
 			Archived bool   `json:"archived"`
 		} `json:"channels"`
 	}
-	if err := remoteRequest(ctx, remote, "GET", "/v1/chat/channels?browse=1", nil, &result); err != nil {
+	if err := remoteRequest(ctx, remote, "GET", "/v1/chat/channels?browse=1&manage=1", nil, &result); err != nil {
 		return err
 	}
 	tx, err := beginWrite(db)
@@ -57,7 +58,8 @@ func discoverHumanChannels(ctx context.Context, db *sql.DB, remote Remote, owner
 				return err
 			}
 		}
-		_, err = tx.Exec("INSERT INTO remote_channel_details(remote_name,channel,can_read,can_write,is_open,can_manage) VALUES(?,?,1,?,?,?) ON CONFLICT(remote_name,channel) DO UPDATE SET can_read=1,can_write=excluded.can_write,is_open=excluded.is_open,can_manage=excluded.can_manage", remote.Name, channel.Name, channel.Write, channel.Open, channel.Manage)
+		readable := channel.Read == nil || *channel.Read
+		_, err = tx.Exec("INSERT INTO remote_channel_details(remote_name,channel,can_read,can_write,is_open,can_manage) VALUES(?,?,?,?,?,?) ON CONFLICT(remote_name,channel) DO UPDATE SET can_read=excluded.can_read,can_write=excluded.can_write,is_open=excluded.is_open,can_manage=excluded.can_manage", remote.Name, channel.Name, readable, channel.Write, channel.Open, channel.Manage)
 		if err != nil {
 			return err
 		}

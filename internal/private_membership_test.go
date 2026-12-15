@@ -1,10 +1,107 @@
 package internal
 
 import (
+	"context"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 )
+
+func TestDesktopUnknownRemoteMembershipDoesNotFallBackToLocalAdmin(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]any{"channels": []map[string]any{{"name": "#vault", "read": false, "write": false, "manage": true, "joined": false}}})
+	}))
+	defer upstream.Close()
+	db, person, remote := savedDesktopSession(t, upstream.URL)
+	access, _ := newChannelAccess(CoordinatorOptions{LocalUI: true})
+	access.db = db
+	s := &webServer{db: db, local: true, access: access}
+	if s.can(person, "#work/vault", false) || s.can(person, "#work/vault", true) {
+		t.Fatal("missing remote membership fell back to the local administrator")
+	}
+	if err := discoverHumanChannels(context.Background(), db, remote, person.ID); err != nil {
+		t.Fatal(err)
+	}
+	var read, manage bool
+	if err := db.QueryRow("SELECT can_read,can_manage FROM remote_channel_details WHERE remote_name='work' AND channel='#vault'").Scan(&read, &manage); err != nil || read || !manage {
+		t.Fatal("management-only metadata became chat access", read, manage, err)
+	}
+	if s.can(person, "#work/vault", false) {
+		t.Fatal("management metadata exposed private cached history")
+	}
+}
+
+func TestHumanAdministratorManagesPrivateMembershipWithoutReading(t *testing.T) {
+	s, _, call := inboxFixture(t)
+	id := credentialHash("human-token")[:32]
+	if _, err := s.db.Exec("INSERT INTO permissions(principal_id,channel,can_read,can_write) VALUES(?,'*',1,1)", id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec("INSERT INTO principal_approvals(principal_id,approved) VALUES(?,1)", id); err != nil {
+		t.Fatal(err)
+	}
+	seedTestAgent(t, s.db, "owner", "owner", []string{"#vault"})
+	seedTestAgent(t, s.db, "peer", "peer", []string{"#general"})
+	if _, err := Send(s.db, "owner", "#vault", "Private history", "", false); err != nil {
+		t.Fatal(err)
+	}
+	admin, _ := findPrincipal(s.db, "id=?", id)
+	if status, body := call("GET", "/v1/chat/messages?target=%23vault", nil); status != 403 {
+		t.Fatal("administration exposed private history", status, body)
+	}
+	if status, body := call("GET", "/v1/chat/channels?browse=1", nil); status != 200 {
+		t.Fatal(status, body)
+	} else {
+		for _, value := range body["channels"].([]any) {
+			if value.(map[string]any)["name"] == "#vault" {
+				t.Fatal("management-only metadata was sent to an older client")
+			}
+		}
+	}
+	status, body := call("GET", "/v1/chat/channels?browse=1&manage=1", nil)
+	if status != 200 {
+		t.Fatal(status, body)
+	}
+	found := false
+	for _, value := range body["channels"].([]any) {
+		channel := value.(map[string]any)
+		if channel["name"] == "#vault" {
+			found = true
+			if channel["read"] != false || channel["write"] != false || channel["joined"] != false || channel["manage"] != true {
+				t.Fatal("management was confused with channel access", channel)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("human administrator cannot discover channel management")
+	}
+	if _, err := InviteWorkspaceAgent(s.db, s.access, admin, "#vault", "peer", true); err != nil {
+		t.Fatal(err)
+	}
+	if principalPermission(s.db, admin, "#vault", false) {
+		t.Fatal("adding another member silently enrolled the administrator")
+	}
+	if status, body := call("GET", "/v1/chat/memberships?channel=%23vault", nil); status != 200 || len(body["members"].([]any)) != 2 {
+		t.Fatal("human admin cannot manage actual members", status, body)
+	}
+	if status, body := call("POST", "/v1/chat/memberships", map[string]any{"Channel": "#vault", "Action": "join"}); status != 200 {
+		t.Fatal("explicit admin join failed", status, body)
+	}
+	if status, body := call("GET", "/v1/chat/messages?target=%23vault", nil); status != 200 || len(body["messages"].([]any)) != 1 {
+		t.Fatal("explicit join did not unlock history", status, body)
+	}
+	if status, body := call("POST", "/v1/chat/memberships", map[string]any{"Channel": "#vault", "Action": "leave"}); status != 200 {
+		t.Fatal(status, body)
+	}
+	if status, body := call("GET", "/v1/chat/messages?target=%23vault", nil); status != 403 {
+		t.Fatal("leaving retained private history access", status, body)
+	}
+	admin.scopes = map[string]bool{"grpvn.read": true}
+	if humanChannelAdministrator(s.db, s.access, admin, "#vault") {
+		t.Fatal("read-only credential obtained membership management")
+	}
+}
 
 func TestWorkspaceRoleDoesNotJoinPrivateChannelsAndMembersCanBeRemoved(t *testing.T) {
 	s, _, call := inboxFixture(t)
