@@ -34,13 +34,122 @@ func TestAgentRenamePreservesLocalSyncRetries(t *testing.T) {
 	if _, err := acceptAttributedMessage(serverDB, wire, p); err != nil {
 		t.Fatalf("retry after rename lost original upload: %v", err)
 	}
-	if _, _, err := SendSynced(context.Background(), client, "local-agent", "#work/dev", "second", "", false, "second"); err != nil {
+	if sent, _, err := SendSynced(context.Background(), client, "local-agent", "#work/dev", "second", "", false, "second"); err != nil || sent.Pending {
 		t.Fatal(err)
 	}
 	mustSync(t, client, "work")
 	second := messageIn(t, serverDB, "#dev", "second")
 	if !strings.HasPrefix(second.Sender, "chosen-agent@") {
 		t.Fatalf("client could not send through its existing identity: %s", second.Sender)
+	}
+}
+
+func TestLocalRenamesKeepRemoteCredentialAndQueuedThreads(t *testing.T) {
+	ctx := context.Background()
+	serverDB := newTestDB(t)
+	coordinator := testCoordinator(t, serverDB, "invite")
+	client := newTestDB(t)
+	mustConnect(t, client, "work", coordinator.URL, "invite", "#dev")
+	remote, _ := getRemote(client, "work")
+	owner, _ := localCredential(client, remote.ServerID, "")
+	remote.Token = owner.Secret
+	agent, err := agentRemote(ctx, client, *remote, "old-agent", "#dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, _ := localCredential(client, remote.ServerID, "old-agent")
+	local, err := EnsureLocalAgent(client, "old-agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := Send(client, "old-agent", "#work/dev", "original root", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire, _, err := nextOutgoing(client, "work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ack wireMessage
+	if err = remoteRequest(ctx, agent, "POST", "/v1/messages", wire, &ack); err != nil {
+		t.Fatal(err)
+	} // The server committed; pretend the reply was lost locally.
+	if _, err = RenameLocalAgent(client, "old-agent", "intermediate"); err != nil {
+		t.Fatal(err)
+	}
+	reply, err := Send(client, "intermediate", root.ID, "queued under intermediate name", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An older daemon may already have minted an unused slot for an old
+	// alias. It must not be used, registered or overwrite the original key.
+	if _, err = client.Exec("INSERT INTO local_credentials(server_id,agent_name,credential) VALUES(?,'old-agent','unused-alias-credential')", remote.ServerID); err != nil {
+		t.Fatal(err)
+	}
+	current, err := RenameLocalAgent(client, "intermediate", "mira")
+	if err != nil || current.ID != local.ID {
+		t.Fatal("local profile changed", current, err)
+	}
+	for _, name := range []string{"old-agent", "intermediate", "mira"} {
+		got, err := localCredential(client, remote.ServerID, name)
+		if err != nil || got.Secret != key.Secret || got.ID != key.ID || got.Status != "active" {
+			t.Fatal("alias minted or selected a different credential", name, got.ID, got.Status, err)
+		}
+	}
+	// A pull can win the race with a pending upload acknowledgement, after
+	// the same profile was renamed remotely. This is the same message.
+	if _, err = RenamePrincipal(serverDB, key.ID, "mira"); err != nil {
+		t.Fatal(err)
+	}
+	channels, _ := RemoteChannels(client, "work")
+	if _, err = pullBatch(*remote, client, func(request syncBatchRequest, response *syncBatchResponse) error {
+		return remoteRequest(ctx, *remote, "POST", "/v1/sync", request, response)
+	}, channels); err != nil {
+		t.Fatal("lost acknowledgement became an immutable-message conflict", err)
+	}
+	if pushed, err := pushOutgoing(ctx, client, *remote); err != nil || pushed != 1 {
+		t.Fatal("queued reply failed after rename", pushed, err)
+	}
+	stored, err := findMessageByID(serverDB, reply.ID)
+	if err != nil || stored.ParentID == nil || *stored.ParentID != root.ID {
+		t.Fatal("queued thread changed", stored, err)
+	}
+	var count int
+	if err = serverDB.QueryRow("SELECT COUNT(*) FROM principals WHERE parent_id=?", owner.ID).Scan(&count); err != nil || count != 1 {
+		t.Fatal("rename created another remote profile", count, err)
+	}
+	if pending, err := PendingRemoteCount(client, "work"); err != nil || pending != 0 {
+		t.Fatal("acknowledged messages remained pending", pending, err)
+	}
+	p, _ := findPrincipal(serverDB, "id=?", key.ID)
+	if p.Name != "mira" || !principalPermission(serverDB, p, "#dev", true) {
+		t.Fatal("name or grants were lost", p.Name)
+	}
+	// Returning to an old name also preserves the key despite the unused
+	// alias slot left by the older client.
+	if _, err = RenameLocalAgent(client, "mira", "old-agent"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = Send(client, "old-agent", "#work/dev", "back to original name", "", false); err != nil {
+		t.Fatal(err)
+	}
+	if pushed, err := pushOutgoing(ctx, client, *remote); err != nil || pushed != 1 {
+		t.Fatal("return to old name failed", pushed, err)
+	}
+	p, _ = findPrincipal(serverDB, "id=?", key.ID)
+	if p.Name != "old-agent" {
+		t.Fatal("remote name did not follow explicit local rename", p.Name)
+	}
+	if _, err = RenameLocalAgent(client, "old-agent", "offline-name"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = Send(client, "offline-name", "#work/dev", "queued while offline", "", false); err != nil {
+		t.Fatal(err)
+	}
+	coordinator.Close()
+	_, err = pushOutgoing(ctx, client, *remote)
+	if _, _, sourceFailure := syncFailurePolicy(err); err == nil || !sourceFailure {
+		t.Fatal("rename network failure was mistaken for a message refusal", err)
 	}
 }
 

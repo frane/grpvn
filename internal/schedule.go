@@ -117,14 +117,16 @@ func finishSync(db *sql.DB, r Remote, owner string, base time.Duration, stats Sy
 	retry := int64(0)
 	delay := base
 	message := ""
+	deadline, authorization, sourceFailure := syncFailurePolicy(failure)
 	if failure != nil {
 		message = failure.Error()
 		if len(message) > 1000 {
 			message = message[:1000]
 		}
+	}
+	if sourceFailure {
 		failures++
 		delay = backoff(time.Second, failures, maxFailureInterval)
-		deadline, authorization := syncFailurePolicy(failure)
 		if authorization && delay < 30*time.Second {
 			delay = 30 * time.Second
 		}
@@ -147,7 +149,7 @@ func finishSync(db *sql.DB, r Remote, owner string, base time.Duration, stats Sy
 	// A notification received after the pull may describe a commit this
 	// round never saw. Keep that catch-up due instead of losing it to idle
 	// backoff. The shared request slot and failure cooldown still pace it.
-	if concurrentNext == 0 && failure == nil {
+	if concurrentNext == 0 && !sourceFailure {
 		next = now.UnixMilli()
 	}
 	// A concurrent push reconnect may receive Retry-After while this sync is
@@ -158,14 +160,14 @@ func finishSync(db *sql.DB, r Remote, owner string, base time.Duration, stats Sy
 	if retry > next {
 		next = retry
 	}
-	if failure != nil {
+	if sourceFailure {
 		retry = next
 	}
 	if _, err := tx.Exec("UPDATE sync_schedule SET next_at = ?, retry_at = ?, idle_rounds = ?, failures = ? WHERE remote_name = ?", next, retry, idle, failures, r.Name); err != nil {
 		return err
 	}
-	if failure == nil {
-		_, err = tx.Exec("UPDATE remotes SET last_sync = ?, last_error = '' WHERE name = ?", now.UnixMilli(), r.Name)
+	if !sourceFailure {
+		_, err = tx.Exec("UPDATE remotes SET last_sync = ?, last_error = ? WHERE name = ?", now.UnixMilli(), message, r.Name)
 	} else {
 		_, err = tx.Exec("UPDATE remotes SET last_error = ? WHERE name = ?", message, r.Name)
 	}
@@ -180,24 +182,33 @@ func finishSync(db *sql.DB, r Remote, owner string, base time.Duration, stats Sy
 
 // A pass can now report several refused messages before a rate limit. Inspect
 // every joined cause so an earlier 403 cannot hide a later Retry-After.
-func syncFailurePolicy(err error) (deadline time.Time, authorization bool) {
+func syncFailurePolicy(err error) (deadline time.Time, authorization, sourceFailure bool) {
+	if err == nil {
+		return time.Time{}, false, false
+	}
+	if _, blocked := err.(*outgoingBlockedError); blocked {
+		return time.Time{}, false, false
+	}
 	if failure, ok := err.(*remoteHTTPError); ok {
-		return failure.RetryAt, failure.Status == http.StatusUnauthorized || failure.Status == http.StatusForbidden
+		return failure.RetryAt, failure.Status == http.StatusUnauthorized || failure.Status == http.StatusForbidden, true
 	}
 	var causes []error
 	if joined, ok := err.(interface{ Unwrap() []error }); ok {
 		causes = joined.Unwrap()
 	} else if cause := errors.Unwrap(err); cause != nil {
 		causes = []error{cause}
+	} else {
+		return time.Time{}, false, true
 	}
 	for _, cause := range causes {
-		retry, auth := syncFailurePolicy(cause)
+		retry, auth, source := syncFailurePolicy(cause)
 		if retry.After(deadline) {
 			deadline = retry
 		}
 		authorization = authorization || auth
+		sourceFailure = sourceFailure || source
 	}
-	return deadline, authorization
+	return deadline, authorization, sourceFailure
 }
 
 // At most four HTTP requests/second per coordinator/database, including

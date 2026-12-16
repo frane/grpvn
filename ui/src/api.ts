@@ -6,7 +6,7 @@ export type DirectConversation=Channel&{kind:'human'|'agent';peer_id:string};
 export type UploadedFile={id:string;name:string;type:string;size:number;image:boolean;url:string};
 export type Person = { id: string; name: string; kind: 'human' | 'agent'; status: string;runtime?:string;role?:string;description?:string;owner_id?:string;owner_name?:string;aliases?:string[];can_edit?:boolean;last_seen?:number;last_message?:number;muted?:boolean;unread?:number };
 export type Reaction={emoji:string;count:number;mine:boolean;people:{id:string;name:string}[]};
-export type Message = { seq: number; id: string; sender: string;profile_id?:string; target: string; body: string; chain_root: string; parent_id: string | null; created_at: number; kind: string; mine: boolean; pending: boolean;link?:string;edited_at?:number;edit_version?:string;reactions?:Reaction[];reply_count?:number;reply_unread?:number;last_reply_at?:number;reply_following?:boolean };
+export type Message = { seq: number; id: string; sender: string;profile_id?:string; target: string; body: string; chain_root: string; parent_id: string | null; created_at: number; kind: string; mine: boolean; pending: boolean;delivery?:{label:string;detail:string};link?:string;edited_at?:number;edit_version?:string;reactions?:Reaction[];reply_count?:number;reply_unread?:number;last_reply_at?:number;reply_following?:boolean };
 export type Approval = { id:string;profile_id:string;name:string;code:string;channels:string[];client?:string;redirect?:string;expires_at?:number;notified?:boolean };
 export class ApiError extends Error { constructor(public status: number, message: string,public code='',public workspace='') { super(message); } }
 const routes: Record<string,string> = {

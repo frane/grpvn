@@ -995,6 +995,15 @@ func (s *webServer) messagePage(ctx context.Context, p *Principal, predicate str
 	if err = s.decorateMessages(p, list); err != nil {
 		return nil, err
 	}
+	for _, message := range list {
+		if pending, _ := message["pending"].(bool); pending {
+			id, _ := message["id"].(string)
+			sender, _ := message["sender"].(string)
+			if delivery := pendingDelivery(s.db, id, sender); delivery != nil {
+				message["delivery"] = delivery
+			}
+		}
+	}
 	return list, nil
 }
 

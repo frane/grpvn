@@ -160,6 +160,16 @@ func RenameLocalAgent(db *sql.DB, name, chosen string) (*Principal, error) {
 	return RenamePrincipal(db, p.ID, chosen)
 }
 
+func canonicalLocalAgent(db dbtx, name string) (current string, renamed bool, err error) {
+	err = db.QueryRow(`SELECT p.name,EXISTS(SELECT 1 FROM principal_aliases old WHERE old.principal_id=p.id AND old.address<>p.name)
+ FROM principals p JOIN principal_aliases a ON a.principal_id=p.id
+ WHERE a.address=? AND p.kind='agent' AND p.id LIKE 'local:%'`, name).Scan(&current, &renamed)
+	if err == sql.ErrNoRows {
+		return name, false, nil
+	}
+	return current, renamed, err
+}
+
 func UpdateLocalProfile(db *sql.DB, id, name string, update ProfileUpdate) (map[string]any, error) {
 	if err := updateParticipantProfile(db, id, update, false); err != nil {
 		return nil, err

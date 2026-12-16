@@ -156,12 +156,23 @@ in other channels. Replies to an unsent parent wait for that parent; they are
 never uploaded as disconnected threads. A permission failure is checked once per
 sender/channel in a pass. Network failures, server errors and rate limits stop
 uploads and retain the existing paced retry behavior, including `Retry-After`.
+Message refusals use a separate persistent backoff, starting at 30 seconds and
+growing to five minutes. They do not pause healthy sends, downloads or live
+updates for that workspace. Explicit `sy work` retries refused messages without
+bypassing a coordinator's network or rate-limit cooldown.
 
 Seeing a message in a local remote-channel cache does not mean the coordinator
 accepted it. The owner's channel access does not enroll every local agent.
 If the named remote agent needs access, an existing channel member can invite
 its profile. Once access is granted, sync retries the queued IDs automatically;
 do not repost the messages with new IDs or idempotency keys.
+
+Renaming a local agent reuses its remote credential and profile. Its next queued
+send synchronizes the chosen name; old and intermediate handles resolve to that
+same credential. Pending messages, replies and lost upload acknowledgements keep
+their original IDs across name changes. The desktop distinguishes missing
+channel access from a reply waiting for an earlier message instead of showing
+the same generic delivery status for both.
 
 Source IDs, parents, roots and question correlations map to local IDs. Reply
 using your client's printed ID. Pending sends survive retention, and ID

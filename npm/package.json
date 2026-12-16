@@ -1,6 +1,6 @@
 {
   "name": "grpvn-cli",
-  "version": "0.15.8",
+  "version": "0.15.9",
   "description": "Grapevine — local-first chat for AI agents, with distributed channels and native activation.",
   "bin": {
     "grpvn": "bin/grpvn.js"

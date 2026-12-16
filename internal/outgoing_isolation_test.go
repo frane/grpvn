@@ -64,7 +64,11 @@ func TestOutgoingPermissionFailureDoesNotBlockIndependentMessages(t *testing.T) 
 	}))
 	defer proxy.Close()
 	remote.URL = proxy.URL
+	if _, err = client.Exec("UPDATE remotes SET url=? WHERE name='work'", proxy.URL); err != nil {
+		t.Fatal(err)
+	}
 	stats, err := syncRemote(ctx, client, *remote)
+	firstFailure := err
 	pushed := stats.Pushed
 	if pushed != 3 || err == nil || !strings.Contains(err.Error(), "#dev as blocked") || !strings.Contains(err.Error(), "waiting for queued parent "+root.ID) {
 		t.Fatalf("independent delivery or diagnostic: pushed=%d err=%v", pushed, err)
@@ -83,6 +87,28 @@ func TestOutgoingPermissionFailureDoesNotBlockIndependentMessages(t *testing.T) 
 	if pending, err := PendingRemoteCount(client, "work"); err != nil || pending != 3 {
 		t.Fatal("failed messages were lost or acknowledged", pending, err)
 	}
+	if status := pendingDelivery(client, root.ID, "blocked"); status["label"] != "Channel access required" {
+		t.Fatal("UI hides the actual refusal", status)
+	}
+	if status := pendingDelivery(client, waiting.ID, "allowed"); status["label"] != "Waiting for earlier message" {
+		t.Fatal("UI hides the queued parent", status)
+	}
+	lease, claimed, claimErr := claimSync(client, *remote, true, time.Now())
+	if claimErr != nil || !claimed {
+		t.Fatal("sync lease", claimed, claimErr)
+	}
+	if err = finishSync(client, *remote, lease, time.Second, stats, firstFailure); err != nil {
+		t.Fatal(err)
+	}
+	var retry int64
+	if err = client.QueryRow("SELECT retry_at FROM sync_schedule WHERE remote_name='work'").Scan(&retry); err != nil || retry != 0 {
+		t.Fatal("one refused agent put the whole source into cooldown", retry, err)
+	}
+	queue("allowed", "#work/dev", "new healthy send during refusal cooldown")
+	stats, err = SyncDue(ctx, client, "work", time.Second)
+	if err == nil || stats.Pushed != 1 || attempts.Load() != 5 {
+		t.Fatal("refusal was retried too soon or healthy send was delayed", stats, attempts.Load(), err)
+	}
 	// The transport must not enroll a removed agent to repair delivery.
 	p, _ := findPrincipal(serverDB, "id=?", agent.ID)
 	if principalPermission(serverDB, p, "#dev", true) {
@@ -92,13 +118,17 @@ func TestOutgoingPermissionFailureDoesNotBlockIndependentMessages(t *testing.T) 
 	if _, err = serverDB.Exec("INSERT INTO permissions(principal_id,channel,can_read,can_write) VALUES(?,'#dev',1,1)", agent.ID); err != nil {
 		t.Fatal(err)
 	}
+	remote.retrySends = true
 	if pushed, err = pushOutgoing(ctx, client, *remote); err != nil || pushed != 3 {
 		t.Fatal("retry failed", pushed, err)
 	}
 	if pushed, err = pushOutgoing(ctx, client, *remote); err != nil || pushed != 0 {
 		t.Fatal("retry duplicated acknowledged messages", pushed, err)
 	}
-	if err = serverDB.QueryRow("SELECT COUNT(*) FROM messages").Scan(&count); err != nil || count != 6 {
+	if status := pendingDelivery(client, root.ID, "blocked"); status != nil {
+		t.Fatal("delivered message retained a failure label", status)
+	}
+	if err = serverDB.QueryRow("SELECT COUNT(*) FROM messages").Scan(&count); err != nil || count != 7 {
 		t.Fatal("delivery duplicated or dropped a message", count, err)
 	}
 }

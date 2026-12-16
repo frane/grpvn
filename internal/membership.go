@@ -210,6 +210,13 @@ func principalPermission(db dbtx, p *Principal, channel string, write bool) bool
 }
 
 func localCredential(db *sql.DB, serverID, agent string) (credentialRecord, error) {
+	if agent != "" {
+		current, _, err := canonicalLocalAgent(db, agent)
+		if err != nil {
+			return credentialRecord{}, err
+		}
+		agent = current
+	}
 	secret, err := newCredential()
 	if err != nil {
 		return credentialRecord{}, err
@@ -578,6 +585,11 @@ func agentRemote(ctx context.Context, db *sql.DB, remote Remote, name, channel s
 	if db.QueryRow("SELECT name FROM remote_human_sessions WHERE server_id=?", remote.ServerID).Scan(&humanName) == nil && name == humanName {
 		return remote, nil
 	}
+	current, renamed, err := canonicalLocalAgent(db, name)
+	if err != nil {
+		return remote, err
+	}
+	name = current
 
 	key, err := localCredential(db, remote.ServerID, name)
 	if err != nil {
@@ -600,8 +612,36 @@ func agentRemote(ctx context.Context, db *sql.DB, remote Remote, name, channel s
 		if _, err := db.Exec("UPDATE local_credentials SET principal_id=?,status=? WHERE server_id=? AND agent_name=?", p.ID, p.Status, remote.ServerID, name); err != nil {
 			return remote, err
 		}
+		key.ID, key.Status = p.ID, p.Status
+		if _, err := db.Exec("INSERT INTO remote_agent_names(server_id,principal_id,name) VALUES(?,?,?) ON CONFLICT(server_id,principal_id) DO UPDATE SET name=excluded.name", remote.ServerID, p.ID, name); err != nil {
+			return remote, err
+		}
 	}
-	remote.Token = key.Secret
+	remote.Token, remote.MemberID = key.Secret, key.ID
+	if renamed {
+		var confirmed string
+		err := db.QueryRow("SELECT name FROM remote_agent_names WHERE server_id=? AND principal_id=?", remote.ServerID, key.ID).Scan(&confirmed)
+		if err != nil && err != sql.ErrNoRows {
+			return remote, err
+		}
+		if confirmed != name {
+			value, err := remoteChatTool(ctx, remote, "rename", map[string]string{"name": name})
+			if err != nil {
+				var refusal *remoteToolError
+				if errors.As(err, &refusal) {
+					err = &remoteHTTPError{Status: 409, Message: err.Error()}
+				}
+				return remote, err
+			}
+			confirmedName, _ := value["name"].(string)
+			if value["id"] != key.ID || (confirmedName != name && !strings.HasPrefix(confirmedName, name+"@")) {
+				return remote, fmt.Errorf("coordinator returned a different renamed profile")
+			}
+			if _, err = db.Exec("INSERT INTO remote_agent_names(server_id,principal_id,name) VALUES(?,?,?) ON CONFLICT(server_id,principal_id) DO UPDATE SET name=excluded.name", remote.ServerID, key.ID, name); err != nil {
+				return remote, err
+			}
+		}
+	}
 	return remote, nil
 }
 

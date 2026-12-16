@@ -63,7 +63,7 @@ var (
 	countFlag                        int
 
 	// Overridden by goreleaser via -X main.version / main.commit / main.date.
-	version = "0.15.8"
+	version = "0.15.9"
 	commit  = ""
 	date    = ""
 )

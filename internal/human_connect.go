@@ -219,6 +219,10 @@ func remoteIdentity(ctx context.Context, remote Remote) (string, string, error) 
 	return identity.ID, identity.Name, nil
 }
 
+type remoteToolError struct{ message string }
+
+func (e *remoteToolError) Error() string { return e.message }
+
 func remoteChatTool(ctx context.Context, remote Remote, name string, args any) (map[string]any, error) {
 	var response struct {
 		Result struct {
@@ -235,7 +239,7 @@ func remoteChatTool(ctx context.Context, remote Remote, name string, args any) (
 		return nil, fmt.Errorf("Workspace returned an empty response")
 	}
 	if response.Result.Error {
-		return nil, fmt.Errorf("%s", response.Result.Content[0].Text)
+		return nil, &remoteToolError{response.Result.Content[0].Text}
 	}
 	var out map[string]any
 	if err := json.Unmarshal([]byte(response.Result.Content[0].Text), &out); err != nil {

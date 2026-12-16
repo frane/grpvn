@@ -11,14 +11,15 @@ import (
 )
 
 type Remote struct {
-	DB        *sql.DB
-	MemberID  string
-	Name      string
-	URL       string
-	Token     string
-	ServerID  string
-	LastSync  int64
-	LastError string
+	retrySends bool // explicit sync may retry message refusals, never source cooldowns
+	DB         *sql.DB
+	MemberID   string
+	Name       string
+	URL        string
+	Token      string
+	ServerID   string
+	LastSync   int64
+	LastError  string
 }
 
 type RemoteChannel struct {

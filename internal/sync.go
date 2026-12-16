@@ -178,6 +178,7 @@ func syncScheduled(ctx context.Context, db *sql.DB, name string, base time.Durat
 	var failures []error
 	slots := make(chan struct{}, 4)
 	for _, remote := range remotes {
+		remote.retrySends = force
 		if workspaceNeedsSignIn(db, remote.ServerID) {
 			if force && name != "" {
 				return total, errWorkspaceSignIn
@@ -336,6 +337,17 @@ func pushOutgoing(ctx context.Context, db *sql.DB, remote Remote) (int, error) {
 		if denied[key] {
 			continue
 		}
+		if !remote.retrySends {
+			if failure, status, err := pendingSendFailure(db, remote.Name, localID, wire.Sender, wire.Target); err != nil {
+				return pushed, errors.Join(append(failures, err)...)
+			} else if status != 0 {
+				failures = append(failures, failure)
+				if status == http.StatusUnauthorized || status == http.StatusForbidden {
+					denied[key] = true
+				}
+				continue
+			}
+		}
 		if wire.ParentID != nil {
 			var pending bool
 			if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM remote_messages WHERE remote_name=? AND remote_id=? AND remote_seq IS NULL)", remote.Name, *wire.ParentID).Scan(&pending); err != nil {
@@ -343,7 +355,7 @@ func pushOutgoing(ctx context.Context, db *sql.DB, remote Remote) (int, error) {
 			}
 			if pending {
 				if !waiting[*wire.ParentID] {
-					failures = append(failures, fmt.Errorf("%s as %s: waiting for queued parent %s", wire.Target, wire.Sender, *wire.ParentID))
+					failures = append(failures, &outgoingBlockedError{fmt.Errorf("%s as %s: waiting for queued parent %s", wire.Target, wire.Sender, *wire.ParentID)})
 					waiting[*wire.ParentID] = true
 				}
 				continue
@@ -355,12 +367,16 @@ func pushOutgoing(ctx context.Context, db *sql.DB, remote Remote) (int, error) {
 			err = remoteRequest(ctx, agent, "POST", "/v1/messages", wire, &ack)
 		}
 		if err != nil {
-			failures = append(failures, fmt.Errorf("%s as %s (message %s): %w", wire.Target, wire.Sender, wire.ID, err))
+			detail := fmt.Errorf("%s as %s (message %s): %w", wire.Target, wire.Sender, wire.ID, err)
 			var failure *remoteHTTPError
 			if !errors.As(err, &failure) || failure.Status < 400 || failure.Status >= 500 || failure.Status == http.StatusRequestTimeout || failure.Status == http.StatusTooManyRequests {
 				// Network failures, overload and rate limits affect the source.
 				// Stop and let the existing durable backoff pace the retry.
-				return pushed, errors.Join(failures...)
+				return pushed, errors.Join(append(failures, detail)...)
+			}
+			failures = append(failures, &outgoingBlockedError{detail})
+			if err := retainSendFailure(db, remote.Name, localID, wire.Sender, wire.Target, failure.Status, detail); err != nil {
+				return pushed, errors.Join(append(failures, err)...)
 			}
 			if failure.Status == http.StatusUnauthorized || failure.Status == http.StatusForbidden {
 				// One permission check per sender/channel per pass, not one
@@ -370,13 +386,23 @@ func pushOutgoing(ctx context.Context, db *sql.DB, remote Remote) (int, error) {
 			continue
 		}
 		var humanID string
-		if db.QueryRow("SELECT principal_id FROM remote_human_sessions WHERE server_id=?", remote.ServerID).Scan(&humanID) == nil && ack.PrincipalID == humanID {
+		if ack.PrincipalID != "" && agent.MemberID != "" && ack.PrincipalID != agent.MemberID {
+			return pushed, errors.Join(append(failures, fmt.Errorf("coordinator acknowledged a different profile"))...)
+		}
+		if ack.PrincipalID != "" && ack.PrincipalID == agent.MemberID {
+			// Names can change between upload and acknowledgement. The
+			// authenticated profile ID, payload and thread must stay the same.
+			wire.Sender = ack.Sender
+		} else if db.QueryRow("SELECT principal_id FROM remote_human_sessions WHERE server_id=?", remote.ServerID).Scan(&humanID) == nil && ack.PrincipalID == humanID {
 			wire.Sender = ack.Sender
 		}
 		if ack.Seq <= 0 || !sameWire(*wire, ack) {
 			return pushed, errors.Join(append(failures, fmt.Errorf("coordinator acknowledged a different message"))...)
 		}
 		if _, err := db.Exec("UPDATE remote_messages SET remote_seq = ? WHERE remote_name = ? AND local_id = ? AND remote_seq IS NULL", ack.Seq, remote.Name, localID); err != nil {
+			return pushed, errors.Join(append(failures, err)...)
+		}
+		if _, err := db.Exec("DELETE FROM remote_send_failures WHERE remote_name=? AND local_id=?", remote.Name, localID); err != nil {
 			return pushed, errors.Join(append(failures, err)...)
 		}
 		pushed++
@@ -407,6 +433,11 @@ func nextOutgoingAfter(db *sql.DB, name string, after int64) (*wireMessage, stri
 	}
 	wire := attributedWire(db, m)
 	wire.Seq, wire.Target = 0, channel
+	if current, _, err := canonicalLocalAgent(db, wire.Sender); err != nil {
+		return nil, "", 0, err
+	} else {
+		wire.Sender = current
+	}
 	translate := func(local string) (string, error) {
 		var remoteID string
 		err := db.QueryRow("SELECT remote_id FROM remote_messages WHERE remote_name = ? AND local_id = ?", name, local).Scan(&remoteID)
@@ -568,8 +599,14 @@ func importPage(db *sql.DB, remote string, channel RemoteChannel, page messagePa
 			pulled++
 		} else if err != nil {
 			return 0, err
-		} else if !sameWire(toWire(existing), toWire(m)) {
-			return 0, fmt.Errorf("coordinator changed an immutable message")
+		} else {
+			before, after := toWire(existing), toWire(m)
+			if remoteSenderMatches(tx, remote, existing.Sender, wire.PrincipalID) {
+				after.Sender = before.Sender
+			}
+			if !sameWire(before, after) {
+				return 0, fmt.Errorf("coordinator changed an immutable message")
+			}
 		}
 		if _, err := tx.Exec("UPDATE remote_messages SET remote_seq = ? WHERE remote_name = ? AND remote_id = ?", wire.Seq, remote, wire.ID); err != nil {
 			return 0, err
@@ -579,6 +616,20 @@ func importPage(db *sql.DB, remote string, channel RemoteChannel, page messagePa
 		return 0, err
 	}
 	return pulled, tx.Commit()
+}
+
+func remoteSenderMatches(db dbtx, remote, sender, id string) bool {
+	if id == "" {
+		return false
+	}
+	current, _, err := canonicalLocalAgent(db, sender)
+	if err != nil {
+		return false
+	}
+	var expected string
+	err = db.QueryRow(`SELECT c.principal_id FROM local_credentials c JOIN remotes r ON r.server_id=c.server_id
+ WHERE r.name=? AND c.agent_name=?`, remote, current).Scan(&expected)
+	return err == nil && expected == id
 }
 
 // Reserve mappings for thread references even when gc removed an ancestor

@@ -11,6 +11,6 @@ resources:
 configMapGenerator:
   - name: grpvn-release
     literals:
-      - VERSION=0.15.8
+      - VERSION=0.15.9
     files:
       - download-release.py

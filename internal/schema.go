@@ -208,6 +208,27 @@ CREATE TABLE IF NOT EXISTS local_credentials (
     approval_code TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (server_id, agent_name)
 );
+-- Confirmed local-to-remote handle updates retain the existing credential.
+CREATE TABLE IF NOT EXISTS remote_agent_names (
+    server_id TEXT NOT NULL,
+    principal_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    PRIMARY KEY (server_id, principal_id)
+);
+-- Refused messages have their own durable retry clock, independently of
+-- healthy traffic and the coordinator's network/rate-limit cooldown.
+CREATE TABLE IF NOT EXISTS remote_send_failures (
+    remote_name TEXT NOT NULL REFERENCES remotes(name),
+    local_id TEXT NOT NULL,
+    sender TEXT NOT NULL,
+    channel TEXT NOT NULL,
+    status INTEGER NOT NULL,
+    message TEXT NOT NULL,
+    retry_at INTEGER NOT NULL,
+    failures INTEGER NOT NULL,
+    PRIMARY KEY (remote_name, local_id)
+);
+CREATE INDEX IF NOT EXISTS idx_send_failures_route ON remote_send_failures(remote_name,sender,channel,status,retry_at);
 CREATE TABLE IF NOT EXISTS message_principals (
     message_id TEXT PRIMARY KEY,
     principal_id TEXT NOT NULL REFERENCES principals(id)

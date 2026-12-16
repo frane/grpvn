@@ -140,6 +140,12 @@ func renamePrincipal(tx dbtx, p *Principal, name string) error {
 					return err
 				}
 			}
+			// Older clients may have opened a fresh, unused credential slot
+			// through an old alias. It must not replace the registered one.
+			if _, err := tx.Exec(`DELETE FROM local_credentials WHERE agent_name=? AND principal_id='' AND status='new'
+ AND server_id IN (SELECT server_id FROM local_credentials WHERE agent_name=?)`, address, oldAddress); err != nil {
+				return err
+			}
 			if _, err := tx.Exec("UPDATE local_credentials SET agent_name=? WHERE agent_name=?", address, oldAddress); err != nil {
 				return err
 			}
