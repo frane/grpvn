@@ -124,16 +124,12 @@ func finishSync(db *sql.DB, r Remote, owner string, base time.Duration, stats Sy
 		}
 		failures++
 		delay = backoff(time.Second, failures, maxFailureInterval)
-		var remoteError *remoteHTTPError
-		if errors.As(failure, &remoteError) {
-			if remoteError.Status == http.StatusUnauthorized || remoteError.Status == http.StatusForbidden {
-				if delay < 30*time.Second {
-					delay = 30 * time.Second
-				}
-			}
-			if remoteError.RetryAt.After(now) {
-				retry = remoteError.RetryAt.UnixMilli()
-			}
+		deadline, authorization := syncFailurePolicy(failure)
+		if authorization && delay < 30*time.Second {
+			delay = 30 * time.Second
+		}
+		if deadline.After(now) {
+			retry = deadline.UnixMilli()
 		}
 	} else if stats.Pulled+stats.Pushed == 0 {
 		idle++
@@ -180,6 +176,28 @@ func finishSync(db *sql.DB, r Remote, owner string, base time.Duration, stats Sy
 		return err
 	}
 	return tx.Commit()
+}
+
+// A pass can now report several refused messages before a rate limit. Inspect
+// every joined cause so an earlier 403 cannot hide a later Retry-After.
+func syncFailurePolicy(err error) (deadline time.Time, authorization bool) {
+	if failure, ok := err.(*remoteHTTPError); ok {
+		return failure.RetryAt, failure.Status == http.StatusUnauthorized || failure.Status == http.StatusForbidden
+	}
+	var causes []error
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		causes = joined.Unwrap()
+	} else if cause := errors.Unwrap(err); cause != nil {
+		causes = []error{cause}
+	}
+	for _, cause := range causes {
+		retry, auth := syncFailurePolicy(cause)
+		if retry.After(deadline) {
+			deadline = retry
+		}
+		authorization = authorization || auth
+	}
+	return deadline, authorization
 }
 
 // At most four HTTP requests/second per coordinator/database, including

@@ -1,0 +1,167 @@
+package internal
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestOutgoingPermissionFailureDoesNotBlockIndependentMessages(t *testing.T) {
+	ctx := context.Background()
+	serverDB := newTestDB(t)
+	server := testCoordinator(t, serverDB, "secret")
+	client := newTestDB(t)
+	mustConnect(t, client, "work", server.URL, "secret", "#dev", "#ops")
+	remote, err := getRemote(client, "work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, err := localCredential(client, remote.ServerID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote.Token = owner.Secret
+	// This agent previously connected to both rooms, then lost one grant.
+	key, err := localCredential(client, remote.ServerID, "blocked")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var agent Principal
+	if err = remoteRequest(ctx, *remote, "POST", "/v1/agents", registrationRequest{Credential: key.Secret, Name: "blocked", Channels: []string{"#dev", "#ops"}}, &agent); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = client.Exec("UPDATE local_credentials SET principal_id=?,status='active' WHERE server_id=? AND agent_name='blocked'", agent.ID, remote.ServerID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = serverDB.Exec("DELETE FROM permissions WHERE principal_id=? AND channel='#dev'", agent.ID); err != nil {
+		t.Fatal(err)
+	}
+	queue := func(sender, target, body string) *Message {
+		t.Helper()
+		m, err := Send(client, sender, target, body, "", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	root := queue("blocked", "#work/dev", "blocked root")
+	queue("blocked", root.ID, "blocked reply")
+	waiting := queue("allowed", root.ID, "wait for parent")
+	independent := queue("allowed", "#work/dev", "independent root")
+	reply := queue("allowed", independent.ID, "independent reply")
+	queue("blocked", "#work/ops", "same agent, permitted room")
+	var attempts atomic.Int64
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/messages" {
+			attempts.Add(1)
+		}
+		server.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer proxy.Close()
+	remote.URL = proxy.URL
+	stats, err := syncRemote(ctx, client, *remote)
+	pushed := stats.Pushed
+	if pushed != 3 || err == nil || !strings.Contains(err.Error(), "#dev as blocked") || !strings.Contains(err.Error(), "waiting for queued parent "+root.ID) {
+		t.Fatalf("independent delivery or diagnostic: pushed=%d err=%v", pushed, err)
+	}
+	if got := attempts.Load(); got != 4 {
+		t.Fatalf("expected one denied attempt and three deliveries, got %d requests", got)
+	}
+	var count int
+	if err = serverDB.QueryRow("SELECT COUNT(*) FROM messages WHERE id IN (?,?)", root.ID, waiting.ID).Scan(&count); err != nil || count != 0 {
+		t.Fatal("denied root or dependent reply reached server", count, err)
+	}
+	stored, err := findMessageByID(serverDB, reply.ID)
+	if err != nil || stored.ParentID == nil || *stored.ParentID != independent.ID {
+		t.Fatal("independent thread changed", stored, err)
+	}
+	if pending, err := PendingRemoteCount(client, "work"); err != nil || pending != 3 {
+		t.Fatal("failed messages were lost or acknowledged", pending, err)
+	}
+	// The transport must not enroll a removed agent to repair delivery.
+	p, _ := findPrincipal(serverDB, "id=?", agent.ID)
+	if principalPermission(serverDB, p, "#dev", true) {
+		t.Fatal("sync silently restored a removed channel grant")
+	}
+	// Once explicitly granted again, retry the same IDs in parent-first order.
+	if _, err = serverDB.Exec("INSERT INTO permissions(principal_id,channel,can_read,can_write) VALUES(?,'#dev',1,1)", agent.ID); err != nil {
+		t.Fatal(err)
+	}
+	if pushed, err = pushOutgoing(ctx, client, *remote); err != nil || pushed != 3 {
+		t.Fatal("retry failed", pushed, err)
+	}
+	if pushed, err = pushOutgoing(ctx, client, *remote); err != nil || pushed != 0 {
+		t.Fatal("retry duplicated acknowledged messages", pushed, err)
+	}
+	if err = serverDB.QueryRow("SELECT COUNT(*) FROM messages").Scan(&count); err != nil || count != 6 {
+		t.Fatal("delivery duplicated or dropped a message", count, err)
+	}
+}
+
+func TestOutgoingJoinedFailuresPreserveCoordinatorCooldown(t *testing.T) {
+	db := newTestDB(t)
+	serverID := NewMessage("", "", nil).ID
+	if _, err := db.Exec("INSERT INTO remotes(name,url,server_id) VALUES('work','https://example.test',?)", serverID); err != nil {
+		t.Fatal(err)
+	}
+	remote, _ := getRemote(db, "work")
+	owner, claimed, err := claimSync(db, *remote, true, time.Now())
+	if err != nil || !claimed {
+		t.Fatal("sync lease", claimed, err)
+	}
+	deadline := time.Now().Add(10 * time.Minute)
+	failure := errors.Join(
+		&remoteHTTPError{Status: 403, Message: "#dev as blocked: channel permission required"},
+		&remoteHTTPError{Status: 429, Message: "try later", RetryAt: deadline},
+	)
+	if err = finishSync(db, *remote, owner, time.Second, SyncStats{Pushed: 1}, failure); err != nil {
+		t.Fatal(err)
+	}
+	var retry int64
+	if err = db.QueryRow("SELECT retry_at FROM sync_schedule WHERE remote_name='work'").Scan(&retry); err != nil || retry < deadline.UnixMilli() {
+		t.Fatal("permission failure hid coordinator cooldown", retry, err)
+	}
+}
+
+func TestOutgoingSourceFailuresStopThePass(t *testing.T) {
+	for _, status := range []int{http.StatusRequestTimeout, http.StatusTooManyRequests, http.StatusServiceUnavailable} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			serverDB := newTestDB(t)
+			server := testCoordinator(t, serverDB, "secret")
+			client := newTestDB(t)
+			mustConnect(t, client, "work", server.URL, "secret", "#dev")
+			remote, _ := getRemote(client, "work")
+			owner, _ := localCredential(client, remote.ServerID, "")
+			remote.Token = owner.Secret
+			if _, err := agentRemote(context.Background(), client, *remote, "alice", "#dev"); err != nil {
+				t.Fatal(err)
+			}
+			for _, body := range []string{"first", "second"} {
+				if _, err := Send(client, "alice", "#work/dev", body, "", false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var attempts atomic.Int64
+			failed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				attempts.Add(1)
+				w.Header().Set("Retry-After", "60")
+				apiError(w, status, "try later")
+			}))
+			defer failed.Close()
+			remote.URL = failed.URL
+			pushed, err := pushOutgoing(context.Background(), client, *remote)
+			var failure *remoteHTTPError
+			if pushed != 0 || !errors.As(err, &failure) || failure.Status != status || failure.RetryAt.IsZero() || attempts.Load() != 1 {
+				t.Fatal("source failure or cooldown was ignored", pushed, attempts.Load(), err)
+			}
+			if pending, err := PendingRemoteCount(client, "work"); err != nil || pending != 2 {
+				t.Fatal("source failure discarded queued sends", pending, err)
+			}
+		})
+	}
+}

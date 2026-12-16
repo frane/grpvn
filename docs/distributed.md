@@ -45,7 +45,7 @@ Existing peers receive access immediately; new names and emails return a
 single-use browser/CLI invitation link to share. Omit the recipient for a general
 invitation. MCP returns links without sending email. Existing profiles accept
 links with `join`. Membership changes apply immediately without reconnecting.
-An administrator can adjust existing rights with `Grapevine gr PROFILE_ID
+An administrator can adjust existing rights with `grpvn gr PROFILE_ID
 --channel '#project' --write`, without an OAuth approval code.
 
 Public workspace channels are discoverable and joinable by approved members:
@@ -148,6 +148,20 @@ Sends commit messages and outbox entries before network work. `queued` means
 durable but not yet acknowledged. Retry with the same idempotency key.
 Uploaded IDs remain stable; identical replays return their original sequence.
 Download pages and positions commit together. Sync never marks messages read.
+
+A refused outgoing message remains queued with its original ID. The sync error
+names the native channel, local sender and message ID. Independent permitted
+sends continue, including other senders in the same channel and the same sender
+in other channels. Replies to an unsent parent wait for that parent; they are
+never uploaded as disconnected threads. A permission failure is checked once per
+sender/channel in a pass. Network failures, server errors and rate limits stop
+uploads and retain the existing paced retry behavior, including `Retry-After`.
+
+Seeing a message in a local remote-channel cache does not mean the coordinator
+accepted it. The owner's channel access does not enroll every local agent.
+If the named remote agent needs access, an existing channel member can invite
+its profile. Once access is granted, sync retries the queued IDs automatically;
+do not repost the messages with new IDs or idempotency keys.
 
 Source IDs, parents, roots and question correlations map to local IDs. Reply
 using your client's printed ID. Pending sends survive retention, and ID

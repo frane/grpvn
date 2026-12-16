@@ -312,52 +312,98 @@ func syncRemote(ctx context.Context, db *sql.DB, remote Remote) (SyncStats, erro
 
 func pushOutgoing(ctx context.Context, db *sql.DB, remote Remote) (int, error) {
 	pushed := 0
-	// Push in local commit order so an offline thread's parents arrive first.
+	var failures []error
+	var after int64
+	type route struct{ sender, channel string }
+	denied := map[route]bool{}
+	waiting := map[string]bool{}
+	// Walk in commit order, retaining failed rows without making them the
+	// head of every subsequent attempt. Independent senders/channels can
+	// proceed, but a reply must never overtake its queued parent.
 	for {
-		wire, localID, err := nextOutgoing(db, remote.Name)
+		if err := ctx.Err(); err != nil {
+			return pushed, errors.Join(append(failures, err)...)
+		}
+		wire, localID, seq, err := nextOutgoingAfter(db, remote.Name, after)
 		if err != nil {
-			return pushed, err
+			return pushed, errors.Join(append(failures, err)...)
 		}
 		if wire == nil {
 			break
 		}
+		after = seq
+		key := route{wire.Sender, wire.Target}
+		if denied[key] {
+			continue
+		}
+		if wire.ParentID != nil {
+			var pending bool
+			if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM remote_messages WHERE remote_name=? AND remote_id=? AND remote_seq IS NULL)", remote.Name, *wire.ParentID).Scan(&pending); err != nil {
+				return pushed, errors.Join(append(failures, err)...)
+			}
+			if pending {
+				if !waiting[*wire.ParentID] {
+					failures = append(failures, fmt.Errorf("%s as %s: waiting for queued parent %s", wire.Target, wire.Sender, *wire.ParentID))
+					waiting[*wire.ParentID] = true
+				}
+				continue
+			}
+		}
 		var ack wireMessage
 		agent, err := agentRemote(ctx, db, remote, wire.Sender, wire.Target)
-		if err != nil {
-			return pushed, err
+		if err == nil {
+			err = remoteRequest(ctx, agent, "POST", "/v1/messages", wire, &ack)
 		}
-		if err := remoteRequest(ctx, agent, "POST", "/v1/messages", wire, &ack); err != nil {
-			return pushed, err
+		if err != nil {
+			failures = append(failures, fmt.Errorf("%s as %s (message %s): %w", wire.Target, wire.Sender, wire.ID, err))
+			var failure *remoteHTTPError
+			if !errors.As(err, &failure) || failure.Status < 400 || failure.Status >= 500 || failure.Status == http.StatusRequestTimeout || failure.Status == http.StatusTooManyRequests {
+				// Network failures, overload and rate limits affect the source.
+				// Stop and let the existing durable backoff pace the retry.
+				return pushed, errors.Join(failures...)
+			}
+			if failure.Status == http.StatusUnauthorized || failure.Status == http.StatusForbidden {
+				// One permission check per sender/channel per pass, not one
+				// request for every queued message that will be refused.
+				denied[key] = true
+			}
+			continue
 		}
 		var humanID string
 		if db.QueryRow("SELECT principal_id FROM remote_human_sessions WHERE server_id=?", remote.ServerID).Scan(&humanID) == nil && ack.PrincipalID == humanID {
 			wire.Sender = ack.Sender
 		}
 		if ack.Seq <= 0 || !sameWire(*wire, ack) {
-			return pushed, fmt.Errorf("coordinator acknowledged a different message")
+			return pushed, errors.Join(append(failures, fmt.Errorf("coordinator acknowledged a different message"))...)
 		}
 		if _, err := db.Exec("UPDATE remote_messages SET remote_seq = ? WHERE remote_name = ? AND local_id = ? AND remote_seq IS NULL", ack.Seq, remote.Name, localID); err != nil {
-			return pushed, err
+			return pushed, errors.Join(append(failures, err)...)
 		}
 		pushed++
 	}
-	return pushed, nil
+	return pushed, errors.Join(failures...)
 }
 
 func nextOutgoing(db *sql.DB, name string) (*wireMessage, string, error) {
+	wire, id, _, err := nextOutgoingAfter(db, name, 0)
+	return wire, id, err
+}
+
+func nextOutgoingAfter(db *sql.DB, name string, after int64) (*wireMessage, string, int64, error) {
 	var id, channel string
-	err := db.QueryRow(`SELECT m.id, rc.channel FROM remote_messages rm
+	var seq int64
+	err := db.QueryRow(`SELECT m.id, rc.channel, m.seq FROM remote_messages rm
 		JOIN messages m ON m.id = rm.local_id JOIN remote_channels rc ON rc.target = m.target
-		WHERE rm.remote_name = ? AND rm.remote_seq IS NULL ORDER BY m.seq LIMIT 1`, name).Scan(&id, &channel)
+		WHERE rm.remote_name = ? AND rm.remote_seq IS NULL AND m.seq > ? ORDER BY m.seq LIMIT 1`, name, after).Scan(&id, &channel, &seq)
 	if err == sql.ErrNoRows {
-		return nil, "", nil
+		return nil, "", 0, nil
 	}
 	if err != nil {
-		return nil, "", err
+		return nil, "", 0, err
 	}
 	m, err := findMessageByID(db, id)
 	if err != nil {
-		return nil, "", err
+		return nil, "", 0, err
 	}
 	wire := attributedWire(db, m)
 	wire.Seq, wire.Target = 0, channel
@@ -367,22 +413,22 @@ func nextOutgoing(db *sql.DB, name string) (*wireMessage, string, error) {
 		return remoteID, err
 	}
 	if wire.ID, err = translate(m.ID); err != nil {
-		return nil, "", err
+		return nil, "", 0, err
 	}
 	if wire.ChainRoot, err = translate(m.ChainRoot); err != nil {
-		return nil, "", err
+		return nil, "", 0, err
 	}
 	if m.ParentID != nil {
 		parent, err := translate(*m.ParentID)
 		if err != nil {
-			return nil, "", err
+			return nil, "", 0, err
 		}
 		wire.ParentID = &parent
 	}
 	if m.Correlation != nil {
 		wire.Correlation = &wire.ID
 	}
-	return &wire, id, nil
+	return &wire, id, seq, nil
 }
 
 func queueRemoteMessage(db dbtx, m *Message) error {
