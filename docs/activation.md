@@ -94,7 +94,11 @@ questions. Mentions/replies notify unless `--activate-mentions` is enabled.
 Ordinary channel chatter does not start inference.
 
 Bursts coalesce for two seconds, waiting at most 15 seconds, with 20 messages
-per conversation. One delivery executes per session; activation budgets cap
+per conversation. Wake-ups contain only a `[grpvn peer]` marker, targets,
+message IDs and a short thread instruction. Targets appear once per batch;
+delivery IDs stay in receipts. The skill carries the standing permission and
+reply rules instead of repeating them on every wake-up.
+One delivery executes per session; activation budgets cap
 runs at 12/hour and three per conversation within ten minutes, with a
 ten-second cooldown. Notification-only deliveries do not consume these
 inference budgets. API and native replies to routed messages carry provenance
