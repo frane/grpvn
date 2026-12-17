@@ -9,10 +9,25 @@ type NativeWindow = Window & {
 // Wails' asset server. No bundled Wails runtime is loaded, so explicitly mark
 // this document ready before Go's ExecJS can deliver menu/notification events.
 export function initializeDesktopBridge(){
+ document.addEventListener('click',openDesktopLink);
+ document.addEventListener('auxclick',openDesktopLink);
  const host=window as NativeWindow;const ready='wails:runtime:ready';
  if(host._wails?.invoke)host._wails.invoke(ready);
  else if(host.chrome?.webview)host.chrome.webview.postMessage(ready);
  else if(host.webkit?.messageHandlers?.external)host.webkit.messageHandlers.external.postMessage(ready);
+}
+function openDesktopLink(event:MouseEvent){
+ // React handles message/thread links first. A webview cannot service a
+ // target=_blank popup, so send remaining web links to the OS browser.
+ if(event.defaultPrevented||!isNativeDesktop()||(event.type==='auxclick'?event.button!==1:event.button!==0))return;
+ const anchor=event.target instanceof Element?event.target.closest('a[href]'):null;
+ if(!(anchor instanceof HTMLAnchorElement)||anchor.hasAttribute('download'))return;
+ const href=anchor.getAttribute('href');if(!href||href.startsWith('#'))return;
+ let target:URL;try{target=new URL(href,location.href);}catch{return;}
+ if(target.protocol!=='https:'&&target.protocol!=='http:')return;
+ // These downloads use the webview's authenticated loopback session.
+ if(target.origin===location.origin&&target.pathname.startsWith('/v1/files/'))return;
+ event.preventDefault();openExternal(target.href);
 }
 export type TrayState={ready:boolean;count:number;paused:boolean;workspace:string;workspaces:{id:string;label:string}[]};
 export function syncTrayState(state:TrayState){
