@@ -1,6 +1,8 @@
 package main
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -119,6 +121,12 @@ var syncCmd = &cobra.Command{
 			}
 			if !syncWatchFlag {
 				fmt.Printf("pushed %d, pulled %d\n", stats.Pushed, stats.Pulled)
+				if problems := followedAccessProblems(db); len(problems) > 0 {
+					for _, problem := range problems {
+						fmt.Fprintln(os.Stderr, "warning:", problem)
+					}
+					err = errors.Join(err, fmt.Errorf("%d followed remote channel(s) cannot be read", len(problems)))
+				}
 				return err
 			}
 			if ctx.Err() != nil {
@@ -145,4 +153,14 @@ func init() {
 	syncCmd.Flags().BoolVar(&syncWatchFlag, "watch", false, "keep syncing until interrupted")
 	syncCmd.Flags().DurationVar(&syncIntervalFlag, "interval", time.Second, "delay between syncs in watch mode")
 	rootCmd.AddCommand(connectCmd, remotesCmd, syncCmd)
+}
+
+// followedAccessProblems names followed remote channels this identity cannot
+// read. A missing or unreadable state file only suppresses the extra check.
+func followedAccessProblems(db *sql.DB) []string {
+	_, st, err := bootstrap()
+	if err != nil {
+		return nil
+	}
+	return internal.UnreadableRemoteProblems(db, st.Follow)
 }

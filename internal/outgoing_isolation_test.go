@@ -70,7 +70,7 @@ func TestOutgoingPermissionFailureDoesNotBlockIndependentMessages(t *testing.T) 
 	stats, err := syncRemote(ctx, client, *remote)
 	firstFailure := err
 	pushed := stats.Pushed
-	if pushed != 3 || err == nil || !strings.Contains(err.Error(), "#dev as blocked") || !strings.Contains(err.Error(), "waiting for queued parent "+root.ID) {
+	if pushed != 3 || err == nil || !strings.Contains(err.Error(), "#dev as blocked") || !strings.Contains(err.Error(), "1 replies waiting for queued parent "+root.ID) {
 		t.Fatalf("independent delivery or diagnostic: pushed=%d err=%v", pushed, err)
 	}
 	if got := attempts.Load(); got != 4 {

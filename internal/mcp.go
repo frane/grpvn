@@ -542,10 +542,21 @@ func ServeMCP(name, version string, b Bootstrap, options ...MCPOptions) error {
 			}
 			defer db.Close()
 			stats, err := SyncRemotes(ctx, db, args.Remote)
-			if err != nil {
-				return mcp.NewToolResultError(err.Error()), nil
+			var problems []string
+			if st, stateErr := LoadState(statePath()); stateErr == nil {
+				problems = UnreadableRemoteProblems(db, st.Follow)
 			}
-			return mcp.NewToolResultText(fmt.Sprintf("pushed %d, pulled %d", stats.Pushed, stats.Pulled)), nil
+			text := fmt.Sprintf("pushed %d, pulled %d", stats.Pushed, stats.Pulled)
+			for _, problem := range problems {
+				text += "\nwarning: " + problem
+			}
+			if err != nil {
+				return mcp.NewToolResultError(text + "\n" + err.Error()), nil
+			}
+			if len(problems) > 0 {
+				return mcp.NewToolResultError(text), nil
+			}
+			return mcp.NewToolResultText(text), nil
 		})
 
 	s.AddTool(tool("remotes", "List configured coordinator URLs, joined channels, pending sends, and last sync errors. Tokens are never included."),

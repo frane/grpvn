@@ -640,6 +640,9 @@ func Channels(w io.Writer, db *sql.DB, follow []string) error {
 		}
 		if source := conversationSource(db, channel.target); source != nil {
 			suffix += " | " + source.label()
+			if known, readable := remoteReadable(db, channel.target); known && !readable {
+				suffix += " | no read access"
+			}
 		}
 		age := "-"
 		if channel.last != 0 {

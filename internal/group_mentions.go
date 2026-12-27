@@ -1,7 +1,9 @@
 package internal
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"sort"
 	"strings"
 	"time"
@@ -94,6 +96,17 @@ func groupRecipients(db dbtx, m *Message) ([]string, error) {
 		p, err := findPrincipal(db, "id=?", id)
 		if err != nil {
 			return nil, err
+		}
+		// Revoking a member leaves its agents' rows active. Such an agent
+		// cannot receive anything, and must not fail every group mention.
+		if p.ParentID != "" {
+			owner, err := findPrincipal(db, "id=?", p.ParentID)
+			if errors.Is(err, sql.ErrNoRows) || (err == nil && owner.Status != "active") {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
 		}
 		if err = cachePrincipal(db, p); err != nil {
 			return nil, err

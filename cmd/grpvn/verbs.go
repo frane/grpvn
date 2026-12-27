@@ -270,6 +270,9 @@ that exist, the same as "grpvn channels".`,
 			fmt.Fprintln(os.Stderr, "error:", err)
 			os.Exit(1)
 		}
+		if notice := internal.TargetNotice(db, arg); notice != "" {
+			fmt.Fprintln(os.Stderr, "warning:", notice)
+		}
 		unreadNotice(db, st)
 	},
 }
@@ -408,6 +411,14 @@ var followCmd = &cobra.Command{
 			os.Exit(1)
 		}
 		p := internal.ResolveStatePath(statePathFlag)
+		if len(args) > 0 {
+			switch args[0] {
+			case "add":
+				args = args[1:]
+			case "rm", "remove", "del", "delete":
+				args, deleteFlag = args[1:], true
+			}
+		}
 		switch {
 		case len(args) == 0:
 			for _, f := range st.Follow {
@@ -441,6 +452,9 @@ var followCmd = &cobra.Command{
 				}
 				if !containsString(st.Follow, a) {
 					st.Follow = append(st.Follow, a)
+				}
+				if problem := internal.RemoteAccessProblem(db, a); problem != "" {
+					fmt.Fprintln(os.Stderr, "warning:", problem)
 				}
 			}
 			if err := st.Save(p); err != nil {

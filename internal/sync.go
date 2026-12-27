@@ -318,16 +318,37 @@ func pushOutgoing(ctx context.Context, db *sql.DB, remote Remote) (int, error) {
 	type route struct{ sender, channel string }
 	denied := map[route]bool{}
 	waiting := map[string]bool{}
+	type blockedReplies struct {
+		parents []string
+		replies int
+	}
+	held := map[route]*blockedReplies{}
+	var heldOrder []route
+	// One line per sender/channel: a long refused thread must not bury the
+	// actual refusal under hundreds of identical "waiting" diagnostics.
+	summarize := func() []error {
+		out := failures
+		for _, key := range heldOrder {
+			b := held[key]
+			shown := b.parents
+			more := ""
+			if len(shown) > 3 {
+				shown, more = shown[:3], fmt.Sprintf(" (+%d more)", len(b.parents)-3)
+			}
+			out = append(out, &outgoingBlockedError{fmt.Errorf("%s as %s: %d replies waiting for queued parent %s%s", key.channel, key.sender, b.replies, strings.Join(shown, ", "), more)})
+		}
+		return out
+	}
 	// Walk in commit order, retaining failed rows without making them the
 	// head of every subsequent attempt. Independent senders/channels can
 	// proceed, but a reply must never overtake its queued parent.
 	for {
 		if err := ctx.Err(); err != nil {
-			return pushed, errors.Join(append(failures, err)...)
+			return pushed, errors.Join(append(summarize(), err)...)
 		}
 		wire, localID, seq, err := nextOutgoingAfter(db, remote.Name, after)
 		if err != nil {
-			return pushed, errors.Join(append(failures, err)...)
+			return pushed, errors.Join(append(summarize(), err)...)
 		}
 		if wire == nil {
 			break
@@ -339,7 +360,7 @@ func pushOutgoing(ctx context.Context, db *sql.DB, remote Remote) (int, error) {
 		}
 		if !remote.retrySends {
 			if failure, status, err := pendingSendFailure(db, remote.Name, localID, wire.Sender, wire.Target); err != nil {
-				return pushed, errors.Join(append(failures, err)...)
+				return pushed, errors.Join(append(summarize(), err)...)
 			} else if status != 0 {
 				failures = append(failures, failure)
 				if status == http.StatusUnauthorized || status == http.StatusForbidden {
@@ -351,12 +372,19 @@ func pushOutgoing(ctx context.Context, db *sql.DB, remote Remote) (int, error) {
 		if wire.ParentID != nil {
 			var pending bool
 			if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM remote_messages WHERE remote_name=? AND remote_id=? AND remote_seq IS NULL)", remote.Name, *wire.ParentID).Scan(&pending); err != nil {
-				return pushed, errors.Join(append(failures, err)...)
+				return pushed, errors.Join(append(summarize(), err)...)
 			}
 			if pending {
-				if !waiting[*wire.ParentID] {
-					failures = append(failures, &outgoingBlockedError{fmt.Errorf("%s as %s: waiting for queued parent %s", wire.Target, wire.Sender, *wire.ParentID)})
-					waiting[*wire.ParentID] = true
+				b := held[key]
+				if b == nil {
+					b = &blockedReplies{}
+					held[key] = b
+					heldOrder = append(heldOrder, key)
+				}
+				b.replies++
+				if !waiting[key.sender+"\x00"+*wire.ParentID] {
+					b.parents = append(b.parents, *wire.ParentID)
+					waiting[key.sender+"\x00"+*wire.ParentID] = true
 				}
 				continue
 			}
@@ -372,11 +400,11 @@ func pushOutgoing(ctx context.Context, db *sql.DB, remote Remote) (int, error) {
 			if !errors.As(err, &failure) || failure.Status < 400 || failure.Status >= 500 || failure.Status == http.StatusRequestTimeout || failure.Status == http.StatusTooManyRequests {
 				// Network failures, overload and rate limits affect the source.
 				// Stop and let the existing durable backoff pace the retry.
-				return pushed, errors.Join(append(failures, detail)...)
+				return pushed, errors.Join(append(summarize(), detail)...)
 			}
 			failures = append(failures, &outgoingBlockedError{detail})
 			if err := retainSendFailure(db, remote.Name, localID, wire.Sender, wire.Target, failure.Status, detail); err != nil {
-				return pushed, errors.Join(append(failures, err)...)
+				return pushed, errors.Join(append(summarize(), err)...)
 			}
 			if failure.Status == http.StatusUnauthorized || failure.Status == http.StatusForbidden {
 				// One permission check per sender/channel per pass, not one
@@ -387,7 +415,7 @@ func pushOutgoing(ctx context.Context, db *sql.DB, remote Remote) (int, error) {
 		}
 		var humanID string
 		if ack.PrincipalID != "" && agent.MemberID != "" && ack.PrincipalID != agent.MemberID {
-			return pushed, errors.Join(append(failures, fmt.Errorf("coordinator acknowledged a different profile"))...)
+			return pushed, errors.Join(append(summarize(), fmt.Errorf("coordinator acknowledged a different profile"))...)
 		}
 		if ack.PrincipalID != "" && ack.PrincipalID == agent.MemberID {
 			// Names can change between upload and acknowledgement. The
@@ -397,17 +425,17 @@ func pushOutgoing(ctx context.Context, db *sql.DB, remote Remote) (int, error) {
 			wire.Sender = ack.Sender
 		}
 		if ack.Seq <= 0 || !sameWire(*wire, ack) {
-			return pushed, errors.Join(append(failures, fmt.Errorf("coordinator acknowledged a different message"))...)
+			return pushed, errors.Join(append(summarize(), fmt.Errorf("coordinator acknowledged a different message"))...)
 		}
 		if _, err := db.Exec("UPDATE remote_messages SET remote_seq = ? WHERE remote_name = ? AND local_id = ? AND remote_seq IS NULL", ack.Seq, remote.Name, localID); err != nil {
-			return pushed, errors.Join(append(failures, err)...)
+			return pushed, errors.Join(append(summarize(), err)...)
 		}
 		if _, err := db.Exec("DELETE FROM remote_send_failures WHERE remote_name=? AND local_id=?", remote.Name, localID); err != nil {
-			return pushed, errors.Join(append(failures, err)...)
+			return pushed, errors.Join(append(summarize(), err)...)
 		}
 		pushed++
 	}
-	return pushed, errors.Join(failures...)
+	return pushed, errors.Join(summarize()...)
 }
 
 func nextOutgoing(db *sql.DB, name string) (*wireMessage, string, error) {

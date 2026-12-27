@@ -94,7 +94,7 @@ func ConnectRemote(ctx context.Context, db *sql.DB, name, rawURL, token string, 
 		AND NOT EXISTS (SELECT 1 FROM remote_messages rm WHERE rm.local_id = m.id)`, len(name)+2, "#"+name+"/").Scan(&local); err != nil {
 		return err
 	}
-	if local > 0 {
+	if local > 0 && old == nil {
 		return fmt.Errorf("#%s/ already contains local messages; choose another remote name", name)
 	}
 	var pinned string
@@ -220,6 +220,15 @@ func PrintRemotes(w io.Writer, db *sql.DB) error {
 			targets = append(targets, channel.Target)
 		}
 		fmt.Fprintf(w, "%s %s %s pending=%d\n", remote.Name, remote.URL, strings.Join(targets, " "), pending)
+		var blocked []string
+		for _, target := range targets {
+			if known, readable := remoteReadable(db, target); known && !readable {
+				blocked = append(blocked, target)
+			}
+		}
+		if len(blocked) > 0 {
+			fmt.Fprintf(w, "  no read access (not a member, nothing is pulled): %s\n", strings.Join(blocked, " "))
+		}
 		if remote.LastError != "" {
 			fmt.Fprintf(w, "  sync error: %s\n", strings.ReplaceAll(remote.LastError, "\n", "; "))
 		}
