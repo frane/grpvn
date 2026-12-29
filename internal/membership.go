@@ -163,6 +163,7 @@ func cachePrincipal(db dbtx, p *Principal) error {
 	}
 	return nil
 }
+
 // An owner's agents act for that owner: without a row of their own they read
 // and write every channel the owner may, including channels created later. A
 // row of the agent's own narrows that (0,0 removes the channel entirely).
