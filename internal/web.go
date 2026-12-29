@@ -758,7 +758,7 @@ func (s *webServer) channels(w http.ResponseWriter, r *http.Request, p *Principa
 			continue
 		}
 		archived := channelArchived(s.db, n)
-		joined := channelJoined(s.db, p.ID, n)
+		joined := memberJoined(s.db, p, n)
 		if managementOnly {
 			joined = false
 		}

@@ -163,6 +163,50 @@ func cachePrincipal(db dbtx, p *Principal) error {
 	}
 	return nil
 }
+// An owner's agents act for that owner: without a row of their own they read
+// and write every channel the owner may, including channels created later. A
+// row of the agent's own narrows that (0,0 removes the channel entirely).
+// Workspace roles ('*', '@*') and channel management are never inherited.
+func inheritsChannel(p *Principal, channel string) bool {
+	return p.Kind == "agent" && p.ParentID != "" && strings.HasPrefix(channel, "#")
+}
+
+// Keep an agent's own channel row as a restriction instead of deleting it:
+// deleting would hand the agent its owner's access again.
+func removeChannelGrant(db dbtx, p *Principal, channel string) error {
+	if inheritsChannel(p, channel) {
+		_, err := db.Exec(`INSERT INTO permissions(principal_id,channel,can_read,can_write) VALUES(?,?,0,0)
+   ON CONFLICT(principal_id,channel) DO UPDATE SET can_read=0,can_write=0`, p.ID, channel)
+		return err
+	}
+	_, err := db.Exec("DELETE FROM permissions WHERE principal_id=? AND channel=?", p.ID, channel)
+	return err
+}
+
+// inheritedOnly reports an agent that reaches channel only through its owner.
+func inheritedOnly(db dbtx, p *Principal, channel string) bool {
+	if p == nil || !inheritsChannel(p, channel) {
+		return false
+	}
+	if p.grants != nil {
+		_, explicit := p.grants[channel]
+		return !explicit
+	}
+	var explicit bool
+	return db.QueryRow("SELECT EXISTS(SELECT 1 FROM permissions WHERE principal_id=? AND channel=?)", p.ID, channel).Scan(&explicit) == nil && !explicit
+}
+
+// memberJoined is channelJoined for principals. Inherited access alone does
+// not make an agent a listed member or a group-mention recipient: only a join
+// or a post does, or every agent of an owner would answer every @team.
+func memberJoined(db dbtx, p *Principal, channel string) bool {
+	if inheritedOnly(db, p, channel) {
+		var joined bool
+		return db.QueryRow("SELECT joined FROM channel_subscriptions WHERE principal_id=? AND channel=?", p.ID, channel).Scan(&joined) == nil && joined
+	}
+	return channelJoined(db, p.ID, channel)
+}
+
 func principalPermission(db dbtx, p *Principal, channel string, write bool) bool {
 	if p != nil && p.scopes != nil {
 		scope := "grpvn.read"
@@ -184,11 +228,25 @@ func principalPermission(db dbtx, p *Principal, channel string, write bool) bool
 		// Workspace roles never enroll an identity in private conversations.
 		// Open-channel access is handled by channelAccess; channel grants are
 		// exact, including for workspace administrators.
-		allowed := p.grants[channel][index] || (!strings.HasPrefix(channel, "#") && p.grants["*"][index])
+		grant, explicit := p.grants[channel]
+		allowed := grant[index] || (!strings.HasPrefix(channel, "#") && p.grants["*"][index])
 		if p.parent != nil {
+			if inheritsChannel(p, channel) && !explicit {
+				return principalPermission(db, p.parent, channel, write)
+			}
 			return allowed && principalPermission(db, p.parent, channel, write)
 		}
 		return allowed
+	}
+	if p.ParentID != "" && inheritsChannel(p, channel) {
+		var explicit bool
+		if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM permissions WHERE principal_id=? AND channel=?)", p.ID, channel).Scan(&explicit); err != nil {
+			return false
+		}
+		if !explicit {
+			parent, err := findPrincipal(db, "id = ?", p.ParentID)
+			return err == nil && principalPermission(db, parent, channel, write)
+		}
 	}
 	column := "can_read"
 	if write {

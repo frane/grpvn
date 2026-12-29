@@ -114,6 +114,38 @@ func HookSessionStart(w io.Writer, db *sql.DB, st *State, dialect string) error 
 	return nil
 }
 
+// RefusedSendsLine tells an agent, at the start of its turn, which of its own
+// messages a coordinator refuses, so neither it nor its human learns that days
+// later from grpvn remotes. Empty when nothing of name's is refused.
+func RefusedSendsLine(db *sql.DB, name string) string {
+	if name == "" {
+		return ""
+	}
+	rows, err := db.Query(`SELECT f.channel,s.url,f.status,COUNT(DISTINCT r.local_id) FROM remote_send_failures f
+ JOIN remotes s ON s.name=f.remote_name
+ JOIN remote_channels c ON c.remote_name=f.remote_name AND c.channel=f.channel
+ JOIN messages m ON m.target=c.target AND m.sender=f.sender
+ JOIN remote_messages r ON r.local_id=m.id AND r.remote_name=f.remote_name AND r.remote_seq IS NULL
+ WHERE f.sender=? AND f.status IN (401,403) GROUP BY f.channel,s.url,f.status ORDER BY f.channel`, name)
+	if err != nil {
+		return ""
+	}
+	defer rows.Close()
+	var parts []string
+	for rows.Next() {
+		var channel, address string
+		var status, count int
+		if rows.Scan(&channel, &address, &status, &count) != nil {
+			return ""
+		}
+		parts = append(parts, fmt.Sprintf("%d to %s on %s (HTTP %d)", count, channel, address, status))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("[grpvn] NOT DELIVERED: %s is refused, its messages are saved on this machine only: %s. Tell your human: the owner of %s must add it to the channel, or grant it with grpvn grant on the coordinator.", name, strings.Join(parts, "; "), name)
+}
+
 // HookPrompt writes one unread notice at turn start (Claude Code
 // UserPromptSubmit, Codex UserPromptSubmit, Gemini BeforeAgent) and nothing
 // when the inbox is clean. Cursor has no context-injecting prompt event, so
@@ -126,10 +158,17 @@ func HookPrompt(w io.Writer, db *sql.DB, st *State, dialect string) error {
 	if err != nil {
 		return err
 	}
-	if line == "" {
+	refused := RefusedSendsLine(db, st.Name)
+	if line == "" && refused == "" {
 		return nil
 	}
-	text := fmt.Sprintf("[grpvn] Unread: %s — r only a target relevant to your current work, a DM (`r @me`), or a mention (`r '#chan'`). Leave the rest unread. Do not drain every channel or relay unrelated traffic to the human.", line)
+	text := ""
+	if line != "" {
+		text = fmt.Sprintf("[grpvn] Unread: %s — r only a target relevant to your current work, a DM (`r @me`), or a mention (`r '#chan'`). Leave the rest unread. Do not drain every channel or relay unrelated traffic to the human.", line)
+	}
+	if refused != "" {
+		text = strings.TrimSpace(text + "\n" + refused)
+	}
 	if dialect == DialectClaude {
 		fmt.Fprintln(w, text)
 		return nil

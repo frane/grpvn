@@ -410,7 +410,13 @@ func FormatSendAck(m *Message, replayed bool, databases ...dbtx) string {
 		status = " replayed"
 	}
 	ack := fmt.Sprintf("%s %s%s%s", m.ID, m.Target, status, suffix)
-	return withConversationSource(ack, m.Target, databases...)
+	ack = withConversationSource(ack, m.Target, databases...)
+	if len(databases) > 0 {
+		if refusal := SendRefusal(databases[0], m); refusal != "" {
+			ack += "\n" + refusal
+		}
+	}
+	return ack
 }
 
 func FormatAskAck(m *Message, databases ...dbtx) string {
@@ -418,7 +424,13 @@ func FormatAskAck(m *Message, databases ...dbtx) string {
 	if m.Pending {
 		ack += " queued"
 	}
-	return withConversationSource(ack, m.Target, databases...)
+	ack = withConversationSource(ack, m.Target, databases...)
+	if len(databases) > 0 {
+		if refusal := SendRefusal(databases[0], m); refusal != "" {
+			ack += "\n" + refusal
+		}
+	}
+	return ack
 }
 
 func withConversationSource(ack, target string, databases ...dbtx) string {

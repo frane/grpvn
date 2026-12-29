@@ -143,6 +143,9 @@ var sendCmd = &cobra.Command{
 		}
 		fmt.Println(internal.FormatSendAck(m, replayed))
 		internal.WriteConversationSource(cmd.ErrOrStderr(), db, m.Target)
+		if refusal := internal.SendRefusal(db, m); refusal != "" {
+			fmt.Fprintln(os.Stderr, "warning:", refusal)
+		}
 		autoFollow(db, st, m.Target)
 		unreadNotice(db, st)
 	},

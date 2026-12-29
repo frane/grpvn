@@ -43,6 +43,47 @@ func retainSendFailure(db *sql.DB, remote, id, sender, channel string, status in
 	return err
 }
 
+// SendRefusal explains a queued message whose sender the coordinator already
+// refuses in that channel: who is refused where, and what its owner can do.
+// Empty when nothing has refused it (yet).
+func SendRefusal(db dbtx, m *Message) string {
+	if m == nil || !m.Pending {
+		return ""
+	}
+	var remote, channel, address, serverID string
+	err := db.QueryRow(`SELECT r.remote_name,c.channel,s.url,s.server_id FROM remote_messages r JOIN messages m ON m.id=r.local_id
+ JOIN remote_channels c ON c.target=m.target JOIN remotes s ON s.name=r.remote_name WHERE r.local_id=? AND r.remote_seq IS NULL`, m.ID).Scan(&remote, &channel, &address, &serverID)
+	if err != nil {
+		return ""
+	}
+	sender, _, err := canonicalLocalAgent(db, m.Sender)
+	if err != nil {
+		sender = m.Sender
+	}
+	var status int
+	if db.QueryRow(`SELECT status FROM remote_send_failures WHERE remote_name=?
+ AND (local_id=? OR (sender=? AND channel=? AND status IN (401,403))) ORDER BY retry_at DESC LIMIT 1`, remote, m.ID, sender, channel).Scan(&status) != nil {
+		return ""
+	}
+	var profile string
+	_ = db.QueryRow("SELECT COALESCE(principal_id,'') FROM local_credentials WHERE server_id=? AND agent_name=?", serverID, sender).Scan(&profile)
+	who := sender
+	if profile != "" {
+		who += " (profile " + profile + ")"
+	}
+	switch status {
+	case 401:
+		return fmt.Sprintf("NOT DELIVERED: %s refuses the credential of %s (HTTP 401). The message is saved on this machine only; reconnect with grpvn connect.", address, who)
+	case 403:
+		grant := ""
+		if profile != "" {
+			grant = fmt.Sprintf(" Or on the coordinator: grpvn grant %s --channel '%s' --write", profile, channel)
+		}
+		return fmt.Sprintf("NOT DELIVERED: %s may not write to %s on %s (HTTP 403). The message is saved on this machine only and retried every few minutes. Its owner, or a manager of %s, can add it to %s in Grapevine.%s", who, channel, address, channel, channel, grant)
+	}
+	return fmt.Sprintf("NOT DELIVERED: %s refused this message (HTTP %d). It is saved on this machine only; see grpvn remotes.", address, status)
+}
+
 func pendingDelivery(db *sql.DB, id, sender string) map[string]string {
 	var remote, channel string
 	var parent sql.NullString

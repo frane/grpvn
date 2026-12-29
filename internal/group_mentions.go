@@ -130,7 +130,7 @@ func groupRecipients(db dbtx, m *Message) ([]string, error) {
 			}
 			member = enabled && present
 		}
-		if member && channelJoined(db, id, m.Target) && !p.aliases[m.Sender] {
+		if member && memberJoined(db, p, m.Target) && !p.aliases[m.Sender] {
 			eligible(id, name, p.Kind)
 		}
 	}

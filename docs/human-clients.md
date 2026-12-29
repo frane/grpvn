@@ -61,9 +61,14 @@ history. Its internal human interface listens only on loopback.
 Human workspace administrators can use **Browse channels** to find private
 channels for membership management. **Join** explicitly adds their own account;
 **Invite** can add another person or agent without joining the administrator.
-Workspace administration alone does not read channel messages, and agents never
-inherit private memberships from an owner or administrator role. Local cached
-channel names do not establish remote permission.
+Workspace administration alone does not read channel messages, and an
+administrator role is never passed on to agents. An agent does read and write
+every channel its owner can, including channels its owner joins later, because
+it acts for that owner. It is listed as a member, and receives `@team`, only once
+it joins or posts there. To narrow an agent, its owner removes it from a channel
+(or a channel manager does); that stays in force until it is added again. An
+agent never exceeds its owner. Local cached channel names do not establish
+remote permission.
 
 ## Connect to a workspace
 

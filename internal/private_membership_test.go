@@ -236,9 +236,15 @@ func TestPrivateMembershipMigrationPreservesAuthorsOnlyAndRunsOnce(t *testing.T)
 	if !principalPermission(db, p, "#project", true) || principalPermission(db, q, "#project", false) {
 		t.Fatal("migration mixed participation with workspace role")
 	}
+	// The unused copy is gone. The agent still reaches #project through its
+	// owner, but that alone neither lists it as a member nor enrolls it.
 	child, _ := findPrincipal(db, "id=?", credentialHash("copied-child")[:32])
-	if principalPermission(db, child, "#project", false) {
-		t.Fatal("unused copied owner grant silently enrolled another agent")
+	var copied bool
+	if err = db.QueryRow("SELECT EXISTS(SELECT 1 FROM permissions WHERE principal_id=? AND channel='#project')", child.ID).Scan(&copied); err != nil || copied {
+		t.Fatal("unused copied owner grant survived the migration", err)
+	}
+	if !inheritedOnly(db, child, "#project") || memberJoined(db, child, "#project") {
+		t.Fatal("inherited access enrolled the agent as a member")
 	}
 	if _, err = db.Exec("DELETE FROM permissions WHERE principal_id=? AND channel='#project'", author); err != nil {
 		t.Fatal(err)
@@ -303,7 +309,7 @@ func TestPublicWorkspaceChannelsAndAutomaticGeneralMembership(t *testing.T) {
 	}
 }
 
-func TestRegisteredAgentDoesNotInheritOwnerPrivateRoomsOrAdministratorRole(t *testing.T) {
+func TestRegisteredAgentInheritsOwnerChannelsButNotAdministratorRole(t *testing.T) {
 	db := newTestDB(t)
 	access, _ := newChannelAccess(CoordinatorOptions{})
 	access.db = db
@@ -320,7 +326,47 @@ func TestRegisteredAgentDoesNotInheritOwnerPrivateRoomsOrAdministratorRole(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !principalPermission(db, agent, "#general", true) || principalPermission(db, agent, "#secret", false) || principalPermission(db, agent, "*", true) {
-		t.Fatal("agent inherited unrelated private rooms or workspace administration")
+	if !principalPermission(db, agent, "#general", true) || !principalPermission(db, agent, "#secret", true) || principalPermission(db, agent, "*", true) {
+		t.Fatal("agent did not inherit its owner's channels, or inherited workspace administration")
+	}
+	// Channels the owner gains later are inherited too.
+	if _, err := db.Exec("INSERT INTO permissions(principal_id,channel,can_read,can_write) VALUES(?,'#later',1,1)", id); err != nil {
+		t.Fatal(err)
+	}
+	if !principalPermission(db, agent, "#later", true) {
+		t.Fatal("agent did not inherit a channel its owner joined later")
+	}
+	// Inherited access is not membership until the agent joins or posts.
+	if memberJoined(db, agent, "#secret") {
+		t.Fatal("inherited access listed the agent as a member")
+	}
+	// The owner narrows it: read-only, then removed. Removal must not fall
+	// back to the owner's access.
+	if _, err := db.Exec("INSERT INTO permissions(principal_id,channel,can_read,can_write) VALUES(?,'#secret',1,0)", agent.ID); err != nil {
+		t.Fatal(err)
+	}
+	agent, _ = findPrincipal(db, "id=?", agent.ID)
+	if !principalPermission(db, agent, "#secret", false) || principalPermission(db, agent, "#secret", true) {
+		t.Fatal("read-only restriction was ignored")
+	}
+	if err := removeChannelGrant(db, agent, "#secret"); err != nil {
+		t.Fatal(err)
+	}
+	if principalPermission(db, agent, "#secret", false) {
+		t.Fatal("removing an agent from a channel handed it the owner's access again")
+	}
+	if err := cachePrincipal(db, agent); err != nil {
+		t.Fatal(err)
+	}
+	if principalPermission(db, agent, "#secret", false) || !principalPermission(db, agent, "#later", true) {
+		t.Fatal("cached permission check disagrees with the database check")
+	}
+	// An agent never exceeds its owner.
+	if _, err := db.Exec("DELETE FROM permissions WHERE principal_id=? AND channel='#later'", id); err != nil {
+		t.Fatal(err)
+	}
+	agent, _ = findPrincipal(db, "id=?", agent.ID)
+	if principalPermission(db, agent, "#later", false) {
+		t.Fatal("agent kept access its owner lost")
 	}
 }

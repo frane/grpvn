@@ -405,6 +405,12 @@ func acceptAttributedMessage(db *sql.DB, wire wireMessage, principal *Principal)
 		if _, err := tx.Exec("INSERT INTO message_principals (message_id,principal_id) VALUES (?,?)", m.ID, principal.ID); err != nil {
 			return nil, err
 		}
+		// Posting with inherited access joins the channel; a later Leave stays.
+		if inheritsChannel(principal, m.Target) {
+			if _, err := tx.Exec("INSERT INTO channel_subscriptions(principal_id,channel,joined) VALUES(?,?,1) ON CONFLICT(principal_id,channel) DO NOTHING", principal.ID, m.Target); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return m, tx.Commit()
 }

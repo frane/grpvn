@@ -26,7 +26,8 @@ func TestOutgoingPermissionFailureDoesNotBlockIndependentMessages(t *testing.T) 
 		t.Fatal(err)
 	}
 	remote.Token = owner.Secret
-	// This agent previously connected to both rooms, then lost one grant.
+	// This agent previously connected to both rooms, then its owner removed
+	// it from one: a restriction row of its own, not its owner's access.
 	key, err := localCredential(client, remote.ServerID, "blocked")
 	if err != nil {
 		t.Fatal(err)
@@ -38,7 +39,7 @@ func TestOutgoingPermissionFailureDoesNotBlockIndependentMessages(t *testing.T) 
 	if _, err = client.Exec("UPDATE local_credentials SET principal_id=?,status='active' WHERE server_id=? AND agent_name='blocked'", agent.ID, remote.ServerID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = serverDB.Exec("DELETE FROM permissions WHERE principal_id=? AND channel='#dev'", agent.ID); err != nil {
+	if _, err = serverDB.Exec("UPDATE permissions SET can_read=0,can_write=0 WHERE principal_id=? AND channel='#dev'", agent.ID); err != nil {
 		t.Fatal(err)
 	}
 	queue := func(sender, target, body string) *Message {
@@ -87,6 +88,19 @@ func TestOutgoingPermissionFailureDoesNotBlockIndependentMessages(t *testing.T) 
 	if pending, err := PendingRemoteCount(client, "work"); err != nil || pending != 3 {
 		t.Fatal("failed messages were lost or acknowledged", pending, err)
 	}
+	root.Pending, waiting.Pending = true, true
+	if refusal := SendRefusal(client, root); !strings.Contains(refusal, "NOT DELIVERED: blocked (profile "+agent.ID+") may not write to #dev") || !strings.Contains(refusal, "grpvn grant "+agent.ID+" --channel '#dev' --write") {
+		t.Fatal("send output does not explain the refusal", refusal)
+	}
+	if refusal := SendRefusal(client, waiting); refusal != "" {
+		t.Fatal("a permitted sender was reported as refused", refusal)
+	}
+	if line := RefusedSendsLine(client, "blocked"); !strings.Contains(line, "2 to #dev on "+proxy.URL+" (HTTP 403)") || strings.Contains(line, "#ops") {
+		t.Fatal("prompt notice does not name the refused route", line)
+	}
+	if line := RefusedSendsLine(client, "allowed"); line != "" {
+		t.Fatal("prompt notice blamed a permitted sender", line)
+	}
 	if status := pendingDelivery(client, root.ID, "blocked"); status["label"] != "Channel access required" {
 		t.Fatal("UI hides the actual refusal", status)
 	}
@@ -115,7 +129,7 @@ func TestOutgoingPermissionFailureDoesNotBlockIndependentMessages(t *testing.T) 
 		t.Fatal("sync silently restored a removed channel grant")
 	}
 	// Once explicitly granted again, retry the same IDs in parent-first order.
-	if _, err = serverDB.Exec("INSERT INTO permissions(principal_id,channel,can_read,can_write) VALUES(?,'#dev',1,1)", agent.ID); err != nil {
+	if _, err = serverDB.Exec("UPDATE permissions SET can_read=1,can_write=1 WHERE principal_id=? AND channel='#dev'", agent.ID); err != nil {
 		t.Fatal(err)
 	}
 	remote.retrySends = true

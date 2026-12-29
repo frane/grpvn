@@ -539,10 +539,21 @@ func SendSynced(ctx context.Context, db *sql.DB, sender, target, body, defaultCh
 	if !running {
 		_, _ = SyncDue(ctx, db, name, time.Second)
 	} // status/error retained in remotes
-	if err := db.QueryRow("SELECT remote_seq IS NULL FROM remote_messages WHERE local_id = ?", m.ID).Scan(&m.Pending); err != nil {
-		return nil, false, err
+	for {
+		if err := db.QueryRow("SELECT remote_seq IS NULL FROM remote_messages WHERE local_id = ?", m.ID).Scan(&m.Pending); err != nil {
+			return nil, false, err
+		}
+		// With a daemon, give its next pass a moment, so that a first send
+		// reports a refusal instead of an optimistic "queued".
+		if !m.Pending || !running || SendRefusal(db, m) != "" {
+			return m, replayed, nil
+		}
+		select {
+		case <-ctx.Done():
+			return m, replayed, nil
+		case <-time.After(150 * time.Millisecond):
+		}
 	}
-	return m, replayed, nil
 }
 
 func importPage(db *sql.DB, remote string, channel RemoteChannel, page messagePage) (int, error) {

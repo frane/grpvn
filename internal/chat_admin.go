@@ -409,7 +409,12 @@ func (s *webServer) manage(w http.ResponseWriter, r *http.Request, p *Principal)
 				return true
 			}
 			channel = a.Channel
-			if !canManageChannel(s.db, s.access, p, channel) {
+			// An owner may always narrow what its own agents can reach.
+			var ownAgent bool
+			if !s.local && validateChannel(channel) == nil {
+				_ = s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM principals WHERE id=? AND parent_id=? AND kind='agent')", a.MemberID, p.ID).Scan(&ownAgent)
+			}
+			if !ownAgent && !canManageChannel(s.db, s.access, p, channel) {
 				apiError(w, 403, "Channel owner or administrator required")
 				return true
 			}
@@ -442,7 +447,7 @@ func (s *webServer) manage(w http.ResponseWriter, r *http.Request, p *Principal)
 				}
 				return true
 			}
-			_, err := findPrincipal(s.db, "id=?", a.MemberID)
+			target, err := findPrincipal(s.db, "id=?", a.MemberID)
 			if err != nil {
 				apiError(w, 404, "Member not found")
 				return true
@@ -453,7 +458,7 @@ func (s *webServer) manage(w http.ResponseWriter, r *http.Request, p *Principal)
 				return true
 			}
 			defer tx.Rollback()
-			_, err = tx.Exec("DELETE FROM permissions WHERE principal_id=? AND channel=?", a.MemberID, channel)
+			err = removeChannelGrant(tx, target, channel)
 			if err == nil {
 				err = setChannelJoined(tx, a.MemberID, channel, false)
 			}
@@ -514,7 +519,7 @@ func (s *webServer) manage(w http.ResponseWriter, r *http.Request, p *Principal)
 		}
 		defer tx.Rollback()
 		if !joined && !s.local && !s.access.isPublicWith(tx, a.Channel) {
-			_, err = tx.Exec("DELETE FROM permissions WHERE principal_id=? AND channel=?", p.ID, a.Channel)
+			err = removeChannelGrant(tx, p, a.Channel)
 		}
 		if err == nil {
 			err = setChannelJoined(tx, p.ID, a.Channel, joined)
@@ -562,7 +567,7 @@ func (s *webServer) memberList(w http.ResponseWriter, channel string, viewer *Pr
 			if local {
 				_ = s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM messages m WHERE m.target=? AND (m.sender=? OR m.sender IN(SELECT address FROM principal_aliases WHERE principal_id=?)) AND NOT EXISTS(SELECT 1 FROM remote_messages r WHERE r.local_id=m.id)) OR EXISTS(SELECT 1 FROM local_channel_grants WHERE name=? AND channel=?) OR EXISTS(SELECT 1 FROM cursors WHERE agent_name=? AND target=?)`, channel, p.Name, p.ID, p.Name, channel, p.Name, channel).Scan(&member)
 			}
-			if !member || !channelJoined(s.db, p.ID, channel) {
+			if !member || !memberJoined(s.db, p, channel) {
 				continue
 			}
 		}
